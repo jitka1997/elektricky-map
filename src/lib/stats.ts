@@ -416,6 +416,7 @@ export const MODE_COLORS: Record<TravelMode, string> = {
   plane: PALETTE[2],
   ship: PALETTE[5],
   car: PALETTE[8],
+  bike: PALETTE[4],
   walk: PALETTE[6],
   other: PALETTE[3],
 }

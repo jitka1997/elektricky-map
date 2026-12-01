@@ -246,6 +246,7 @@ const TURN: Record<TravelMode, 'rotate' | 'flip' | 'none'> = {
   car: 'flip',
   bus: 'flip',
   ship: 'flip',
+  bike: 'flip',
   walk: 'flip',
   train: 'none',
   other: 'none',

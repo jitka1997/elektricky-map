@@ -1,11 +1,5 @@
 export type TravelMode =
-  | 'plane'
-  | 'car'
-  | 'bus'
-  | 'train'
-  | 'walk'
-  | 'other'
-  | 'ship'
+  'plane' | 'car' | 'bus' | 'train' | 'walk' | 'bike' | 'other' | 'ship'
 
 export const TRAVEL_MODES: {
   value: TravelMode
@@ -17,6 +11,7 @@ export const TRAVEL_MODES: {
   { value: 'plane', label: 'Plane', icon: '✈️' },
   { value: 'ship', label: 'Ship', icon: '🚢' },
   { value: 'car', label: 'Car', icon: '🚗' },
+  { value: 'bike', label: 'Bike', icon: '🚲' },
   { value: 'walk', label: 'Walk', icon: '🚶' },
   { value: 'other', label: 'Other', icon: '🚊' },
 ]
