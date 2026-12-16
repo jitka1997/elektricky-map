@@ -1,11 +1,11 @@
 /**
- * Geocoding helpers backed by Photon (https://photon.komoot.io), an
- * OpenStreetMap-based geocoder built for search-as-you-type. Unlike Nominatim
- * it has no 1-request/second autocomplete restriction, so it's safe to call on
- * every keystroke (debounced).
+ * Geocoding helpers backed by Photon, an OpenStreetMap-based geocoder built
+ * for search-as-you-type. Requests go through our own route
+ * (src/app/api/geocode), which passes them to a hosted Photon (ChibiGeo) with
+ * our API key; the answers are Photon's own.
  */
 
-const PHOTON_BASE = 'https://photon.komoot.io'
+const GEOCODE_BASE = '/api/geocode'
 
 // Only populated places, never streets, buildings or postcodes. Countries
 // too, but only ones small enough to be a place of their own (see below).
@@ -29,9 +29,17 @@ const PLACE_TAGS = [...SETTLEMENT_TAGS, ...COUNTRY_TAGS, ...REGION_TAGS]
 // (50–80+ km, mostly sea), which have their own towns to log instead.
 const SMALL_COUNTRY_KM = 40
 
-// Photon is a free public service; it can be slow (10+ s when busy) or stop
-// answering. Wait a good while, but not forever.
+// Search can be slow (10+ s when busy) or stop answering. Wait a good while,
+// but not forever.
 const TIMEOUT_MS = 25_000
+
+/** City search is down or busy right now (not a problem with the query). */
+export class CitySearchDownError extends Error {
+  constructor(status: number) {
+    super(`City search failed: ${status}`)
+    this.name = 'CitySearchDownError'
+  }
+}
 
 // 'country': a country small enough to be one place (see SMALL_COUNTRY_KM).
 export type PlaceKind = 'city' | 'town' | 'village' | 'hamlet' | 'country'
@@ -191,25 +199,34 @@ const dropDuplicates = <T extends CityOption>(options: T[]) => {
 }
 
 /** Raw Photon results, limited to the given kinds of map objects (none =
- * anything: buildings, roads…). */
+ * anything: buildings, roads…). Browser only: it asks as the signed-in user. */
 const fetchFeatures = async (
-  path: string,
+  path: 'api' | 'reverse',
   params: URLSearchParams,
   tags: string[]
 ): Promise<PhotonFeature[]> => {
   params.set('lang', 'en')
   for (const tag of tags) params.append('osm_tag', tag)
-  const url = `${PHOTON_BASE}/${path}?${params}`
+  const url = `${GEOCODE_BASE}/${path}?${params}`
   const signal = AbortSignal.timeout(TIMEOUT_MS)
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  // Imported here, not at the top: the server also uses this file (for
+  // kmBetween and friends) and must not load the browser's Firebase.
+  const { auth } = await import('@/lib/firebase')
 
-  // Photon is free and sometimes drops out for a few seconds: "busy"
-  // answers (502–504) and refused connections usually clear up quickly, so
-  // try up to 3 times (after 1 s, then 2 s). Running out of time is final.
+  // Search sometimes drops out for a few seconds: "busy" answers (502–504),
+  // "too many at once" (429, about 1 per second is allowed) and refused
+  // connections usually clear up quickly, so try up to 3 times. Running out
+  // of time is final.
   for (let attempt = 1; ; attempt++) {
+    const token = await auth.currentUser?.getIdToken()
+    if (!token) throw new Error('Sign in to search for a city.')
     let response: Response
     try {
-      response = await fetch(url, { signal })
+      response = await fetch(url, {
+        signal,
+        headers: { authorization: `Bearer ${token}` },
+      })
     } catch (error) {
       // No connection at all is a TypeError ("Failed to fetch").
       if (error instanceof TypeError && attempt < 3) {
@@ -218,10 +235,17 @@ const fetchFeatures = async (
       }
       throw error
     }
-    if (response.status >= 502 && response.status <= 504 && attempt < 3) {
-      await wait(attempt * 1000)
+    const busy =
+      response.status === 429 ||
+      (response.status >= 502 && response.status <= 504)
+    if (busy && attempt < 3) {
+      // Wait as long as asked (within reason), else 1 s, then 2 s.
+      const asked = Number(response.headers.get('retry-after'))
+      await wait(asked > 0 && asked <= 5 ? asked * 1000 : attempt * 1000)
       continue
     }
+    if (busy || response.status >= 500)
+      throw new CitySearchDownError(response.status)
     if (!response.ok) throw new Error(`City search failed: ${response.status}`)
     const data = await response.json()
     return (data?.features ?? []) as PhotonFeature[]
@@ -229,7 +253,7 @@ const fetchFeatures = async (
 }
 
 const fetchPlaces = async (
-  path: string,
+  path: 'api' | 'reverse',
   params: URLSearchParams,
   tags = PLACE_TAGS
 ) =>
@@ -259,7 +283,7 @@ export const searchCities = async (
     params.set('lat', String(opts.near.latitude))
     params.set('lon', String(opts.near.longitude))
   }
-  return dropDuplicates(await fetchPlaces('api/', params)).slice(0, limit)
+  return dropDuplicates(await fetchPlaces('api', params)).slice(0, limit)
 }
 
 // How far a place of each size reaches, roughly. Used to weigh distance, so

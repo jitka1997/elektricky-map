@@ -9,6 +9,7 @@ import { resolvePlace } from '@/lib/places'
 import type { Here } from '@/lib/spot'
 import {
   CityOption,
+  CitySearchDownError,
   formatCity,
   NEARBY_RADIUS_KM,
   nearbyCities,
@@ -208,12 +209,13 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
       // ("Fetch is aborted") in Safari; no connection at all is a TypeError
       // ("Failed to fetch" / "Load failed").
       const unreachable =
+        err instanceof CitySearchDownError ||
         err instanceof TypeError ||
         (err instanceof Error &&
           (err.name === 'TimeoutError' || err.name === 'AbortError'))
       setError(
         unreachable
-          ? "City search isn't answering right now. It's a free service that's sometimes down. Please try again in a moment."
+          ? "City search isn't answering right now. Please try again in a moment."
           : err instanceof Error
             ? err.message
             : 'An unknown error occurred'
@@ -440,8 +442,7 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
       )}
       {searchFailed && (
         <div className="mt-1 text-sm">
-          City search isn&apos;t answering right now. It&apos;s a free service
-          that&apos;s sometimes down.{' '}
+          City search isn&apos;t answering right now.{' '}
           <button type="button" onClick={retrySearch} className="link">
             Try again
           </button>

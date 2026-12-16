@@ -58,6 +58,9 @@ self.addEventListener('fetch', (event) => {
   // Anything else cross-origin (e.g. Firestore) — don't intercept.
   if (new URL(request.url).origin !== self.location.origin) return
 
+  // Our API routes (city search…) — always ask the server, never save.
+  if (new URL(request.url).pathname.startsWith('/api/')) return
+
   // Next.js page requests (the RSC header) — don't intercept. A copy saved
   // here would come from the version deployed back then, and Next.js answers
   // a copy from another version by reloading the whole app.
