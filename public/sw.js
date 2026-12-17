@@ -1,5 +1,7 @@
 /* Offline caching for the Električky PWA.
-   - Same-origin app shell (pages + static assets).
+   - Same-origin app shell (pages + static assets). Every page is saved ahead
+     of time (see warm), so switching pages works offline even for a page you
+     haven't opened yet.
    - Images (cross-origin too): Google avatars and OpenStreetMap tiles you've
      already viewed, so they show offline. Firestore and other cross-origin
      requests are left untouched (Firestore has its own IndexedDB cache).
@@ -10,8 +12,58 @@ const SHELL_CACHE = 'elektricky-shell-v2'
 const IMAGE_CACHE = 'elektricky-img-v1'
 const KEEP = [SHELL_CACHE, IMAGE_CACHE]
 
-self.addEventListener('install', () => {
+// The app's pages. Offline, Next.js can't fetch the page you switch to and
+// loads it as a whole page instead, so each one needs a saved copy.
+const PAGES = ['/', '/history', '/stats', '/profile', '/login']
+
+// Saves every page and the scripts, styles and fonts it starts with, so a
+// page works offline without having been opened before. Runs when the worker
+// installs and each time the app opens online (ServiceWorkerRegister), at
+// most every 10 minutes, so pages from a new deploy replace old ones.
+let lastWarm = 0
+const warm = async () => {
+  if (Date.now() - lastWarm < 10 * 60 * 1000) return
+  lastWarm = Date.now()
+  const cache = await caches.open(SHELL_CACHE)
+  await Promise.all(
+    PAGES.map(async (path) => {
+      try {
+        const response = await fetch(path, { cache: 'no-cache' })
+        if (!response.ok) return
+        const html = await response.clone().text()
+        // In tags (/_next/static/…) and in Next.js's inline data
+        // (static/chunks/…).
+        const assets = new Set(
+          [
+            ...html.matchAll(
+              /(?:\/_next\/)?static\/(?:chunks|media)\/[\w.~-]+/g
+            ),
+          ].map(([match]) => '/_next/' + match.replace(/^\/_next\//, ''))
+        )
+        await Promise.all(
+          [...assets].map(async (url) => {
+            // File names change with every build, so a saved one is current.
+            if (await cache.match(url, { ignoreSearch: true })) return
+            const asset = await fetch(url)
+            if (asset.ok) await cache.put(url, asset)
+          })
+        )
+        // Only once its files are saved, so the page can really start.
+        await cache.put(path, response)
+      } catch {
+        // Offline or a failed download: keep the copies we have.
+      }
+    })
+  )
+}
+
+self.addEventListener('install', (event) => {
   self.skipWaiting()
+  event.waitUntil(warm())
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'warm') event.waitUntil(warm())
 })
 
 self.addEventListener('activate', (event) => {
@@ -67,18 +119,22 @@ self.addEventListener('fetch', (event) => {
   if (request.headers.has('RSC')) return
 
   // Navigations: network-first (stay fresh), fall back to cache when offline.
+  // Saved by path alone: /history?open=… is the History page too.
   if (request.mode === 'navigate') {
+    const path = new URL(request.url).pathname
     event.respondWith(
       (async () => {
         try {
           const response = await fetch(request)
-          const cache = await caches.open(SHELL_CACHE)
-          cache.put(request, response.clone())
+          if (response.ok) {
+            const cache = await caches.open(SHELL_CACHE)
+            cache.put(path, response.clone())
+          }
           return response
         } catch {
           const cache = await caches.open(SHELL_CACHE)
           return (
-            (await cache.match(request)) ||
+            (await cache.match(path)) ||
             (await cache.match('/')) ||
             Response.error()
           )
@@ -92,7 +148,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(SHELL_CACHE)
-      const cached = await cache.match(request)
+      // Ignoring ?dpl=… and the like: file names already change per build.
+      const cached = await cache.match(request, { ignoreSearch: true })
       const fetching = fetch(request)
         .then((response) => {
           if (response && response.status === 200) {

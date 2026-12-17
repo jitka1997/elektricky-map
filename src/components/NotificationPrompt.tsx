@@ -8,6 +8,7 @@ import {
   enablePush,
   getPushStatus,
   resyncPush,
+  sendPendingArrivals,
   turnedOffOnPurpose,
 } from '@/lib/push'
 
@@ -46,6 +47,14 @@ const NotificationPrompt = () => {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Arrival notifications for entries made offline (see notifyNewEntry): on
+  // opening the app, and when the internet comes back.
+  useEffect(() => {
+    sendPendingArrivals()
+    window.addEventListener('online', sendPendingArrivals)
+    return () => window.removeEventListener('online', sendPendingArrivals)
+  }, [])
 
   useEffect(() => {
     getPushStatus()

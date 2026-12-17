@@ -33,6 +33,21 @@ const SMALL_COUNTRY_KM = 40
 // but not forever.
 const TIMEOUT_MS = 25_000
 
+/** True when the device knows it has no internet. (Online can still mean a
+ * connection that doesn't work, but offline is reliable.) */
+export const isOffline = () =>
+  typeof navigator !== 'undefined' && navigator.onLine === false
+
+/** No internet on this device: not our servers' fault, so say so. */
+export class OfflineError extends Error {
+  constructor(what = 'This') {
+    super(
+      `You're offline. ${what} needs internet, try again once you're back online.`
+    )
+    this.name = 'OfflineError'
+  }
+}
+
 /** City search is down or busy right now (not a problem with the query). */
 export class CitySearchDownError extends Error {
   constructor(status: number) {
@@ -219,6 +234,8 @@ const fetchFeatures = async (
   // connections usually clear up quickly, so try up to 3 times. Running out
   // of time is final.
   for (let attempt = 1; ; attempt++) {
+    // No point retrying without internet.
+    if (isOffline()) throw new OfflineError('City search')
     const token = await auth.currentUser?.getIdToken()
     if (!token) throw new Error('Sign in to search for a city.')
     let response: Response
@@ -228,6 +245,7 @@ const fetchFeatures = async (
         headers: { authorization: `Bearer ${token}` },
       })
     } catch (error) {
+      if (isOffline()) throw new OfflineError('City search')
       // No connection at all is a TypeError ("Failed to fetch").
       if (error instanceof TypeError && attempt < 3) {
         await wait(attempt * 1000)

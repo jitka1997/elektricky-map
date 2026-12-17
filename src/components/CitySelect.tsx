@@ -19,7 +19,7 @@ import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
 import { type Here, SPOT_ACCURACY_M, toSpot } from '@/lib/spot'
 import { DEFAULT_TRAVEL_MODE, TravelMode } from '@/lib/travel'
-import { CityOption } from '@/lib/utils'
+import { CityOption, isOffline } from '@/lib/utils'
 
 const LocationSelect: React.FC = () => {
   const [selectedCity, setSelectedCity] = useState<CityOption | null>(null)
@@ -136,8 +136,14 @@ const LocationSelect: React.FC = () => {
           userId: user.uid,
           locationData: {
             ...newLocation,
-            // Server time for "now"; Firestore converts a custom Date itself.
-            createdAt: when ?? (serverTimestamp() as unknown as Timestamp),
+            // Server time for "now", but offline the server only sees it
+            // once back online (maybe days later), so then the phone's time.
+            // Firestore converts a Date itself.
+            createdAt:
+              when ??
+              (isOffline()
+                ? new Date()
+                : (serverTimestamp() as unknown as Timestamp)),
           },
         })
 
@@ -145,7 +151,15 @@ const LocationSelect: React.FC = () => {
         // The new pin shows up by itself: the live data includes our own
         // writes straight away.
         notifyNewEntry(id)
-        setMeetMessage(friendsThereMessage(selectedCity, when))
+        setMeetMessage(
+          [
+            friendsThereMessage(selectedCity, when),
+            isOffline() &&
+              "You're offline: it's saved on this phone and uploads by itself once you're back online.",
+          ]
+            .filter(Boolean)
+            .join(' ') || null
+        )
       }
 
       setSelectedCity(null)

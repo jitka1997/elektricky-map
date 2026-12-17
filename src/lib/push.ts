@@ -1,19 +1,33 @@
 'use client'
 
-import { auth } from '@/lib/firebase'
+import { allSaved, auth } from '@/lib/firebase'
+import { isOffline, OfflineError } from '@/lib/utils'
 
 // Calls one of our API routes as the signed-in user.
 const callApi = async (path: string, method: string, body: unknown) => {
+  if (isOffline()) throw new OfflineError()
   const token = await auth.currentUser?.getIdToken()
   if (!token) throw new Error('Not signed in')
-  const response = await fetch(path, {
-    method,
-    headers: {
-      'content-type': 'application/json',
-      authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify(body),
-  })
+  let response: Response
+  try {
+    response = await fetch(path, {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(body),
+    })
+  } catch (error) {
+    // No connection: the browser's own "Failed to fetch" means nothing to
+    // people.
+    if (isOffline()) throw new OfflineError()
+    if (error instanceof TypeError)
+      throw new Error(
+        "Couldn't reach the server. Check your internet and try again."
+      )
+    throw error
+  }
   if (!response.ok) {
     const { error } = await response.json().catch(() => ({ error: null }))
     throw new Error(
@@ -148,16 +162,54 @@ export const disablePush = async () => {
 export const sendTestPush = async (): Promise<number> =>
   (await callApi('/api/push/test', 'POST', {})).sent
 
+// Entries whose arrival notification hasn't gone out yet (made offline, and
+// maybe the app was closed before it got back online).
+const PENDING_KEY = 'elektricky-pending-arrivals'
+const pendingArrivals = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(PENDING_KEY) ?? '[]')
+  } catch {
+    return []
+  }
+}
+const setPendingArrivals = (ids: string[]) =>
+  localStorage.setItem(PENDING_KEY, JSON.stringify(ids))
+
+const sendArrival = async (locationId: string) => {
+  // The server reads the entry, so it has to be there first: made offline,
+  // that's once the device is back online.
+  await allSaved()
+  // Signed out meanwhile: keep it until someone's signed in again.
+  if (!auth.currentUser) return
+  try {
+    await callApi('/api/notify/arrival', 'POST', {
+      locationId,
+      timeZone: deviceTimeZone(),
+    })
+  } catch (error) {
+    // Offline again: keep it for next time. Anything else (e.g. the entry
+    // was deleted meanwhile) won't get better by retrying.
+    if (error instanceof OfflineError) return
+    console.error('Arrival notification failed:', error)
+  }
+  setPendingArrivals(pendingArrivals().filter((id) => id !== locationId))
+}
+
 /**
  * Lets friends in that city know about a new entry ("Ani just arrived in
  * Brno" / "Ani is coming to Brno"). Fire and forget: the entry is saved
- * either way.
+ * either way. Made offline, it goes out once the entry has reached the
+ * server (the server skips entries more than 3 hours old by then).
  */
 export const notifyNewEntry = (locationId: string) => {
-  callApi('/api/notify/arrival', 'POST', {
-    locationId,
-    timeZone: deviceTimeZone(),
-  }).catch((error) => console.error('Arrival notification failed:', error))
+  setPendingArrivals([...new Set([...pendingArrivals(), locationId])])
+  void sendArrival(locationId)
+}
+
+/** Sends notifications left over from entries made offline (app open). */
+export const sendPendingArrivals = () => {
+  if (isOffline()) return
+  for (const id of pendingArrivals()) void sendArrival(id)
 }
 
 /** The "Remind me to check in" setting (days; 0 = off). */

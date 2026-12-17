@@ -23,6 +23,15 @@ const ServiceWorkerRegister = () => {
       .catch((error) =>
         console.error('Service worker registration failed:', error)
       )
+
+    // Once the app has settled, have the worker save fresh copies of every
+    // page (see warm in sw.js), so they open offline later.
+    const timer = setTimeout(async () => {
+      if (!navigator.onLine) return
+      const registration = await navigator.serviceWorker.ready
+      registration.active?.postMessage('warm')
+    }, 5000)
+    return () => clearTimeout(timer)
   }, [])
 
   return null

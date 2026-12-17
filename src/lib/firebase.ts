@@ -2,7 +2,6 @@ import { getAnalytics } from 'firebase/analytics'
 import { getApps, initializeApp } from 'firebase/app'
 import { getAuth } from 'firebase/auth'
 import {
-  addDoc,
   collection,
   deleteDoc,
   deleteField,
@@ -21,11 +20,13 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  waitForPendingWrites,
 } from 'firebase/firestore'
 
 import type { Spot } from '@/lib/spot'
 import { TravelMode } from '@/lib/travel'
 import type { LocationData } from '@/lib/types'
+import { isOffline } from '@/lib/utils'
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -137,6 +138,27 @@ const writeUserToFirestore = async ({
   }
 }
 
+/**
+ * Waits for a write to reach the server, except offline. Firestore applies a
+ * write on this device at once (the app shows it, and it's kept on the
+ * device) but only finishes it when the server confirms, which offline can
+ * take days. So offline (or when the connection drops while waiting) we stop
+ * waiting: the write goes out by itself once the device is back online.
+ */
+const settle = async (write: Promise<unknown>) => {
+  write.catch((error) => console.error('Saving to Firestore failed:', error))
+  if (isOffline()) return
+  await Promise.race([
+    write,
+    new Promise((resolve) =>
+      window.addEventListener('offline', resolve, { once: true })
+    ),
+  ])
+}
+
+/** Resolves once every change made on this device has reached the server. */
+const allSaved = () => waitForPendingWrites(db)
+
 type WriteLocationToFirestoreType = {
   userId: string
   locationData: LocationEntry
@@ -147,8 +169,9 @@ const writeLocationToFirestore = async ({
   locationData,
 }: WriteLocationToFirestoreType) => {
   try {
-    const locationsRef = collection(db, 'users', userId, 'locations')
-    const docRef = await addDoc(locationsRef, locationData)
+    // The ID is made here, so it's known even before the server has it.
+    const docRef = doc(collection(db, 'users', userId, 'locations'))
+    await settle(setDoc(docRef, locationData))
     console.log(`Location data for user ${userId} written successfully`)
     return docRef.id
   } catch (error) {
@@ -185,10 +208,12 @@ const updateLocationInFirestore = async ({
   try {
     const locationRef = doc(db, 'users', userId, 'locations', locationId)
     const { spot, ...fields } = locationData
-    await updateDoc(locationRef, {
-      ...fields,
-      ...(spot !== undefined && { spot: spot ?? deleteField() }),
-    })
+    await settle(
+      updateDoc(locationRef, {
+        ...fields,
+        ...(spot !== undefined && { spot: spot ?? deleteField() }),
+      })
+    )
     console.log(`Location ${locationId} for user ${userId} updated`)
   } catch (error) {
     console.error('Error updating location in Firestore:', error)
@@ -207,7 +232,7 @@ const deleteLocationFromFirestore = async ({
 }: DeleteLocationFromFirestoreType) => {
   try {
     const locationRef = doc(db, 'users', userId, 'locations', locationId)
-    await deleteDoc(locationRef)
+    await settle(deleteDoc(locationRef))
     console.log(`Location ${locationId} for user ${userId} deleted`)
   } catch (error) {
     console.error('Error deleting location from Firestore:', error)
@@ -337,13 +362,15 @@ const updateUserProfile = async ({
   customName,
   customPhoto,
 }: UpdateUserProfileType) => {
-  await setDoc(
-    doc(db, 'users', userId),
-    {
-      customName: customName ?? deleteField(),
-      customPhoto: customPhoto ?? deleteField(),
-    },
-    { merge: true }
+  await settle(
+    setDoc(
+      doc(db, 'users', userId),
+      {
+        customName: customName ?? deleteField(),
+        customPhoto: customPhoto ?? deleteField(),
+      },
+      { merge: true }
+    )
   )
 }
 
@@ -391,6 +418,7 @@ const exportAllData = async () => {
 }
 
 export {
+  allSaved,
   analytics,
   app,
   auth,

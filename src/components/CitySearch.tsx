@@ -15,6 +15,7 @@ import {
   nearbyCities,
   NearbyCity,
   normalizeName,
+  OfflineError,
   searchCities,
 } from '@/lib/utils'
 
@@ -39,7 +40,8 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   const [results, setResults] = useState<{
     query: string
     cities: CityOption[]
-    failed: boolean
+    // Why the search failed: no internet here, or search itself is down.
+    failed: false | 'offline' | 'down'
   }>({ query: '', cities: [], failed: false })
   // Bumped by "Try again" to repeat a search that failed.
   const [attempt, setAttempt] = useState(0)
@@ -101,7 +103,8 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   const searchable = q.length >= 2 && !(value && q === formatCity(value))
   const suggestions = searchable && results.query === q ? results.cities : []
   const isSearching = searchable && results.query !== q
-  const searchFailed = searchable && results.query === q && results.failed
+  const searchFailed =
+    searchable && results.query === q ? results.failed : false
   const isSlow = isSearching && slowQuery === q
 
   // Debounced autocomplete.
@@ -112,7 +115,7 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
     const slowTimer = setTimeout(() => setSlowQuery(q), 4000)
     const timer = setTimeout(async () => {
       let cities: CityOption[] = []
-      let failed = false
+      let failed: false | 'offline' | 'down' = false
       try {
         cities = await searchCities(q, {
           limit: 6,
@@ -121,8 +124,8 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
               ? { latitude: nearLat, longitude: nearLon }
               : null,
         })
-      } catch {
-        failed = true
+      } catch (err) {
+        failed = err instanceof OfflineError ? 'offline' : 'down'
       }
       if (cancelled) return
       setResults({ query: q, cities, failed })
@@ -442,7 +445,9 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
       )}
       {searchFailed && (
         <div className="mt-1 text-sm">
-          City search isn&apos;t answering right now.{' '}
+          {searchFailed === 'offline'
+            ? "You're offline, so city search can't look anything up."
+            : "City search isn't answering right now."}{' '}
           <button type="button" onClick={retrySearch} className="link">
             Try again
           </button>
