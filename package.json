@@ -19,6 +19,7 @@
     "*.{json,css,md}": "prettier --write"
   },
   "dependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
     "@types/leaflet": "^1.9.21",
     "firebase": "^12.19.0",
     "firebase-admin": "^13.10.0",

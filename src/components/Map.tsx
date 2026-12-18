@@ -4,16 +4,25 @@ import 'leaflet/dist/leaflet.css'
 
 import L from 'leaflet'
 import { useSearchParams } from 'next/navigation'
-import { useEffect, useEffectEvent, useReducer, useRef, useState } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react'
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 
 import RecordOverlay from '@/components/RecordOverlay'
+import TravelModeIcon from '@/components/TravelModeIcon'
 import { useAuth } from '@/lib/AuthContext'
-import { formatDate, formatTime } from '@/lib/dates'
+import { formatDate, formatTime, toDate } from '@/lib/dates'
 import { useLocations } from '@/lib/LocationContext'
 import { pastLocations } from '@/lib/locations'
 import { shortName } from '@/lib/names'
 import { pinOf } from '@/lib/spot'
+import { aheadText, localTimeAt } from '@/lib/timezones'
 import { travelIcon, travelImage, TravelMode } from '@/lib/travel'
 
 // Street level, for a pin on someone's exact spot.
@@ -48,24 +57,27 @@ const createUserIcon = (photoURL: string | null) => {
   })
 }
 
-const LocationMarker = () => {
+const LocationMarker = ({ at, past }: { at: number; past: boolean }) => {
   const map = useMap()
   const { user } = useAuth()
-  const { locationData, flySignal, now } = useLocations()
+  const { locationData, flySignal } = useLocations()
   const didMount = useRef(false)
 
-  // The current user's most recent location up to now (newest-first; future /
-  // planned entries are skipped), or undefined if they have none.
+  // The current user's most recent location up to the time shown (newest-
+  // first; future / planned entries are skipped), or undefined if none.
   const myLocation = pastLocations(
     locationData.find((u) => u.userId === user?.uid)?.locations ?? [],
-    now
+    at
   )[0]
 
   // Zoomed in to street level when the pin is on your exact spot.
   const flyToMyLocation = () => {
     if (!myLocation) return
-    const pin = pinOf(myLocation)
-    map.flyTo([pin.latitude, pin.longitude], myLocation.spot ? SPOT_ZOOM : 5)
+    const pin = past ? myLocation : pinOf(myLocation)
+    map.flyTo(
+      [pin.latitude, pin.longitude],
+      myLocation.spot && !past ? SPOT_ZOOM : 5
+    )
   }
 
   // Fly to the user's pin whenever flySignal is bumped (e.g. after logging a
@@ -114,10 +126,20 @@ const SPREAD_RADIUS_PX = 8
 // the same city: about the gap between spread-out pins.
 const OVERLAP_PX = 24
 
-const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
+const UserMarkers = ({
+  hiddenUserId,
+  at,
+  past,
+}: {
+  hiddenUserId: string | null
+  // The time shown (now, unless the time bar is moved back), and whether
+  // that's a time in the past.
+  at: number
+  past: boolean
+}) => {
   const map = useMap()
   const { user } = useAuth()
-  const { locationData, now } = useLocations()
+  const { locationData } = useLocations()
   // Re-render on zoom so the pixel-based spread stays correct at every zoom.
   const [, forceRerender] = useReducer((n: number) => n + 1, 0)
 
@@ -128,15 +150,17 @@ const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
     }
   }, [map])
 
-  // One marker per user: their most recent location up to now (future entries
-  // aren't shown). The user whose journey is currently playing is hidden so
-  // only their animated marker shows.
+  // One marker per user: their most recent location up to the time shown
+  // (future entries aren't shown). The user whose journey is currently playing
+  // is hidden so only their animated marker shows.
   const base: BaseMarker[] = []
   for (const u of locationData) {
     if (u.userId === hiddenUserId) continue
-    const loc = pastLocations(u.locations ?? [], now)[0]
+    const loc = pastLocations(u.locations ?? [], at)[0]
     if (!loc) continue
-    const pin = pinOf(loc)
+    // An exact spot only shows while it's where you are now: looking back in
+    // time, pins sit on the city.
+    const pin = past ? loc : pinOf(loc)
     base.push({
       userId: u.userId,
       userName: u.userName,
@@ -144,7 +168,7 @@ const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
       photoURL: u.photoURL,
       lat: pin.latitude,
       lng: pin.longitude,
-      exact: !!loc.spot,
+      exact: !past && !!loc.spot,
       city: loc.city,
       country: loc.country,
       createdAt:
@@ -222,14 +246,39 @@ const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
                   📍 Exact spot · zoom in
                 </button>
               )}
+              {!past && (
+                <LocalTime marker={m} at={at} isMe={m.userId === user?.uid} />
+              )}
               <div className="text-xs text-gray-500">
-                Last seen: {formatDate(m.createdAt)}, {formatTime(m.createdAt)}
+                {past ? 'Here since' : 'Last seen'}: {formatDate(m.createdAt)},{' '}
+                {formatTime(m.createdAt)}
               </div>
             </div>
           </Popup>
         </Marker>
       ))}
     </>
+  )
+}
+
+// What time it is where a pin is, and how far that is from your own clock.
+const LocalTime = ({
+  marker,
+  at,
+  isMe,
+}: {
+  marker: BaseMarker
+  at: number
+  isMe: boolean
+}) => {
+  const local = localTimeAt(marker.lat, marker.lng, at)
+  if (!local) return null
+  return (
+    <div className="text-xs">
+      🕒 {local.time}
+      {local.day > 0 ? ' tomorrow' : local.day < 0 ? ' yesterday' : ''}
+      {!isMe && ` · ${aheadText(local.ahead)}`}
+    </div>
   )
 }
 
@@ -308,7 +357,29 @@ const bezier = (a: L.LatLng, c: L.LatLng, b: L.LatLng, t: number) => {
   )
 }
 
-type JourneyStop = { lat: number; lng: number; travelMode?: TravelMode }
+type JourneyStop = {
+  lat: number
+  lng: number
+  time: number
+  travelMode?: TravelMode
+}
+
+// Where a journey can start from, and how fast it can play.
+const JOURNEY_FROM = [
+  { value: 'all', label: 'All time' },
+  { value: 'year', label: 'This year' },
+  { value: '3m', label: 'Last 3 months' },
+  { value: '1m', label: 'Last month' },
+] as const
+type JourneyFrom = (typeof JOURNEY_FROM)[number]['value']
+const DAY = 86_400_000
+const journeyStart = (from: JourneyFrom, now: number) =>
+  from === 'all'
+    ? 0
+    : from === 'year'
+      ? new Date(new Date(now).getFullYear(), 0, 1).getTime()
+      : now - (from === '3m' ? 90 : 30) * DAY
+const SPEEDS = [1, 2, 4]
 
 // Overlay control + animated playback of a user's journey through their stops.
 const Journey = ({
@@ -321,6 +392,8 @@ const Journey = ({
   const { locationData, now } = useLocations()
   const [selectedUserId, setSelectedUserId] = useState('')
   const [playing, setPlaying] = useState(false)
+  const [from, setFrom] = useState<JourneyFrom>('all')
+  const [speed, setSpeed] = useState(1)
 
   // A journey needs at least two stops to draw a path.
   // Future (planned) entries are left out of the journey.
@@ -336,17 +409,23 @@ const Journey = ({
 
   const selected = locationData.find((u) => u.userId === resolvedId)
   // Oldest -> newest; each stop's travelMode is how the user reached it.
-  const stops: JourneyStop[] = selected
+  const allStops: JourneyStop[] = selected
     ? [...pastLocations(selected.locations, now)].reverse().map((l) => ({
         lat: l.latitude,
         lng: l.longitude,
+        time: toDate(l.createdAt).getTime(),
         travelMode: l.travelMode,
       }))
     : []
+  // From the chosen start: the trips since then, setting off from wherever
+  // they were at that moment.
+  const firstIn = allStops.findIndex((s) => s.time >= journeyStart(from, now))
+  const stops = firstIn < 0 ? [] : allStops.slice(Math.max(0, firstIn - 1))
 
-  // The playback effect reads the latest stops without restarting when they
-  // change (only `playing` starts and stops it).
+  // The playback effect reads the latest stops and speed without restarting
+  // when they change (only `playing` starts and stops it).
   const getStops = useEffectEvent(() => stops)
+  const getSpeed = useEffectEvent(() => speed)
 
   useEffect(() => {
     if (!playing) return
@@ -392,7 +471,7 @@ const Journey = ({
       map.flyToBounds(L.latLngBounds(pts), {
         padding: [90, 90],
         maxZoom: 5,
-        duration: 0.8,
+        duration: Math.max(0.3, 0.8 / getSpeed()),
       })
     }
 
@@ -406,14 +485,16 @@ const Journey = ({
     }
     const onMoveEnd = () => {
       paused = false
-      legStart = null // restart the leg's travel timer after the camera settles
     }
     map.on('movestart', onMoveStart)
     map.on('moveend', onMoveEnd)
 
     let legIndex = 0
     let shownLeg = -1
-    let legStart: number | null = null
+    // How far along the current leg (0 to 1), and when it last moved: counted
+    // up frame by frame, so the speed can change (and the map pause) mid-leg.
+    let progress = 0
+    let lastFrame: number | null = null
     let raf = 0
     let cancelled = false
 
@@ -427,19 +508,25 @@ const Journey = ({
         marker.setIcon(makeModeIcon(leg.mode))
         marker.setLatLng(leg.from)
         shownLeg = legIndex
-        legStart = null
+        progress = 0
+        lastFrame = null
         frameLeg(leg)
         raf = requestAnimationFrame(step)
         return
       }
 
       if (paused) {
+        lastFrame = null
         raf = requestAnimationFrame(step)
         return
       }
 
-      if (legStart === null) legStart = now
-      const t = Math.min(1, (now - legStart) / leg.duration)
+      progress = Math.min(
+        1,
+        progress + ((now - (lastFrame ?? now)) * getSpeed()) / leg.duration
+      )
+      lastFrame = now
+      const t = progress
       const pos = leg.isPlane
         ? bezier(leg.from, leg.control, leg.to, t)
         : lerp(leg.from, leg.to, t)
@@ -463,7 +550,6 @@ const Journey = ({
       }
       if (t >= 1) {
         legIndex++
-        legStart = null
         if (legIndex >= legs.length) {
           setPlaying(false)
           onActiveChange(null)
@@ -494,9 +580,10 @@ const Journey = ({
   }
 
   return (
-    <div className="rounded-box bg-base-100/90 pointer-events-auto flex items-center gap-1.5 p-1.5 shadow-md">
+    <div className="rounded-box bg-base-100/90 pointer-events-auto grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 p-1.5 shadow-md">
       <select
         className="select select-bordered select-xs sm:select-sm max-w-24 sm:max-w-40"
+        aria-label="Whose journey"
         value={resolvedId}
         disabled={playing}
         onChange={(e) => setSelectedUserId(e.target.value)}
@@ -510,6 +597,9 @@ const Journey = ({
       <button
         type="button"
         className="btn btn-neutral btn-xs sm:btn-sm"
+        // Nothing to play: no trip since the chosen start.
+        disabled={!playing && stops.length < 2}
+        title={stops.length < 2 ? 'No trips in that time' : undefined}
         onClick={() => {
           if (playing) {
             setPlaying(false)
@@ -523,16 +613,226 @@ const Journey = ({
         {playing ? '■ Stop' : '▶ Play'}
         <span className="hidden sm:inline"> journey</span>
       </button>
+      <select
+        className="select select-bordered select-xs sm:select-sm max-w-24 sm:max-w-40"
+        aria-label="Play from"
+        value={from}
+        disabled={playing}
+        onChange={(e) => setFrom(e.target.value as JourneyFrom)}
+      >
+        {JOURNEY_FROM.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className="btn btn-xs sm:btn-sm tabular-nums"
+        aria-label={`Speed: ${speed}×. Tap to change.`}
+        onClick={() =>
+          setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])
+        }
+      >
+        {speed}×
+      </button>
     </div>
   )
 }
 
+// Someone arriving somewhere: a step on the time bar.
+type Change = {
+  time: number
+  userId: string
+  who: string
+  city: string
+  mode?: TravelMode
+  lat: number
+  lng: number
+}
+
+// The time the map shows instead of now, and the change it was stepped to.
+type View = { time: number; change?: Change }
+
+// The time bar's slider positions, from the first entry to now.
+const SLIDER_STEPS = 1000
+
+// Under the map: drag back in time and every pin moves to where that person
+// was then; the arrows step from one arrival to the next. The map follows so
+// nobody is off screen (see KeepInView).
+const TimeBar = ({
+  changes,
+  now,
+  view,
+  onView,
+}: {
+  changes: Change[]
+  now: number
+  view: View | null
+  onView: (view: View | null) => void
+}) => {
+  // Nothing to look back on yet.
+  if (changes.length < 2) return null
+  const first = changes[0].time
+  const t = view?.time ?? now
+  const previous = changes.findLast((c) => c.time < t)
+  const next = changes.find((c) => c.time > t)
+  const change = view?.change
+  const dateText = view ? formatDate(new Date(view.time)) : 'Now'
+
+  return (
+    <div className="bg-base-200 text-base-content rounded-md px-3 py-2">
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm btn-square"
+          aria-label="Previous arrival"
+          disabled={!previous}
+          onClick={() =>
+            previous && onView({ time: previous.time, change: previous })
+          }
+        >
+          ◀
+        </button>
+        <input
+          type="range"
+          className="range range-xs min-w-0 flex-1"
+          aria-label="Time shown on the map"
+          aria-valuetext={dateText}
+          min={0}
+          max={SLIDER_STEPS}
+          value={Math.round(((t - first) / (now - first)) * SLIDER_STEPS)}
+          onChange={(e) => {
+            const step = Number(e.target.value)
+            onView(
+              step >= SLIDER_STEPS
+                ? null
+                : { time: first + (step / SLIDER_STEPS) * (now - first) }
+            )
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm btn-square"
+          aria-label="Next arrival"
+          disabled={!view}
+          onClick={() =>
+            onView(next ? { time: next.time, change: next } : null)
+          }
+        >
+          ▶
+        </button>
+      </div>
+      <div className="flex min-h-6 items-center justify-between gap-3 text-sm">
+        <span aria-live="polite">
+          <span className="font-semibold">{dateText}</span>
+          {change ? (
+            <>
+              {' · '}
+              {change.who} arrived in {change.city}{' '}
+              <TravelModeIcon mode={change.mode} />
+            </>
+          ) : (
+            !view && (
+              <span className="opacity-70">
+                {' · drag back to see where everyone was'}
+              </span>
+            )
+          )}
+        </span>
+        {view && (
+          <button
+            type="button"
+            className="link shrink-0"
+            onClick={() => onView(null)}
+          >
+            Back to now
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// After the time bar moves: if someone's pin is off screen at the time shown,
+// the map moves (zooming out if it has to) until everyone fits. It waits for
+// the slider to rest, so the map doesn't jump around under a moving finger,
+// and stays where it is when everyone is already in view.
+const KeepInView = ({
+  at,
+  past,
+  moves,
+}: {
+  at: number
+  past: boolean
+  // Counts the time bar's changes (0 = not touched yet).
+  moves: number
+}) => {
+  const map = useMap()
+  const { locationData } = useLocations()
+  const fit = useEffectEvent(() => {
+    const pins = locationData.flatMap((u) => {
+      const loc = pastLocations(u.locations ?? [], at)[0]
+      if (!loc) return []
+      const pin = past ? loc : pinOf(loc)
+      return [L.latLng(pin.latitude, pin.longitude)]
+    })
+    if (!pins.length) return
+    const inView = map.getBounds().pad(-0.1)
+    if (pins.every((pin) => inView.contains(pin))) return
+    map.flyToBounds(L.latLngBounds(pins), {
+      // Room for the pins' height and the controls at the top.
+      paddingTopLeft: [24, 70],
+      paddingBottomRight: [24, 16],
+      maxZoom: 5,
+      duration: 0.6,
+    })
+  })
+  useEffect(() => {
+    if (!moves) return
+    const timer = setTimeout(() => fit(), 400)
+    return () => clearTimeout(timer)
+  }, [moves])
+  return null
+}
+
 const Map = () => {
-  const { isLoading } = useLocations()
+  const { user } = useAuth()
+  const { isLoading, locationData, now, flySignal } = useLocations()
   // The user whose journey is currently animating (their static pin is hidden).
   const [playingUserId, setPlayingUserId] = useState<string | null>(null)
   // A stats record to draw instead of everyone's pins (see RecordOverlay).
   const showingRecord = useSearchParams().has('record')
+  // A past time picked on the time bar. Logging a new entry (which bumps
+  // flySignal) returns the map to now.
+  const [picked, setPicked] = useState<(View & { signal: number }) | null>(null)
+  const view = picked && picked.signal === flySignal ? picked : null
+  // How many times the time bar was moved (see KeepInView).
+  const [moves, setMoves] = useState(0)
+
+  // Every arrival so far, oldest first.
+  const myId = user?.uid
+  const changes = useMemo<Change[]>(
+    () =>
+      locationData
+        .flatMap((u) =>
+          (u.locations ?? []).map((l) => ({
+            time: toDate(l.createdAt).getTime(),
+            userId: u.userId,
+            who:
+              u.userId === myId
+                ? 'You'
+                : shortName(u.userName, u.customName) || 'Anonymous',
+            city: l.city.trim(),
+            mode: l.travelMode,
+            lat: l.latitude,
+            lng: l.longitude,
+          }))
+        )
+        .filter((c) => c.time <= now)
+        .sort((a, b) => a.time - b.time),
+    [locationData, now, myId]
+  )
 
   if (isLoading) {
     return (
@@ -542,33 +842,56 @@ const Map = () => {
     )
   }
 
+  const at = view?.time ?? now
+
   return (
-    <div className="relative h-[500px] w-full">
-      <MapContainer
-        center={[48.1486, 17.1077]} // Default center (Bratislava)
-        zoom={4}
-        scrollWheelZoom={true}
-        style={{ height: '100%', width: '100%' }}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+    <div className="flex w-full flex-col gap-2">
+      <div className="relative h-[500px] w-full">
+        <MapContainer
+          center={[48.1486, 17.1077]} // Default center (Bratislava)
+          zoom={4}
+          scrollWheelZoom={true}
+          style={{ height: '100%', width: '100%' }}
+        >
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          {showingRecord ? (
+            <RecordOverlay />
+          ) : (
+            <>
+              <UserMarkers hiddenUserId={playingUserId} at={at} past={!!view} />
+              <KeepInView at={at} past={!!view} moves={moves} />
+              {/* Top-right control stack — flexbox spacing so the gap is
+                  consistent across screen sizes regardless of each control's
+                  height. */}
+              <div className="pointer-events-none absolute top-2 right-2 z-[1000] flex flex-col items-end gap-2">
+                <Journey
+                  onActiveChange={(id) => {
+                    setPlayingUserId(id)
+                    // A journey plays over the map as it is now.
+                    if (id) setPicked(null)
+                  }}
+                />
+                <LocationMarker at={at} past={!!view} />
+              </div>
+            </>
+          )}
+        </MapContainer>
+      </div>
+      {/* Outside the map, so dragging the slider doesn't drag the map. */}
+      {!showingRecord && !playingUserId && (
+        <TimeBar
+          changes={changes}
+          now={now}
+          view={view}
+          onView={(v) => {
+            setPicked(v && { ...v, signal: flySignal })
+            setMoves((n) => n + 1)
+          }}
         />
-        {showingRecord ? (
-          <RecordOverlay />
-        ) : (
-          <>
-            <UserMarkers hiddenUserId={playingUserId} />
-            {/* Top-right control stack — flexbox spacing so the gap is
-                consistent across screen sizes regardless of each control's
-                height. */}
-            <div className="pointer-events-none absolute top-2 right-2 z-[1000] flex flex-col items-end gap-2">
-              <Journey onActiveChange={setPlayingUserId} />
-              <LocationMarker />
-            </div>
-          </>
-        )}
-      </MapContainer>
+      )}
     </div>
   )
 }
