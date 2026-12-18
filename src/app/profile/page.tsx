@@ -16,7 +16,7 @@ import { shortName } from '@/lib/names'
 const MAX_NAME_LENGTH = 30
 
 const ProfilePage = () => {
-  const { user, loading } = useAuth()
+  const { user, loading, logout } = useAuth()
   const { locationData, isLoading: locationsLoading } = useLocations()
   const router = useRouter()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -220,6 +220,24 @@ const ProfilePage = () => {
                 className="btn btn-outline"
               >
                 {isExporting ? 'Preparing...' : 'Download backup'}
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="card bg-base-200 shadow-md">
+          <div className="card-body gap-3">
+            <h2 className="card-title">Log out</h2>
+            <p className="text-sm opacity-80">
+              Signed in as {user.email}. Your locations stay saved.
+            </p>
+            <div className="card-actions justify-end">
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="btn btn-error"
+              >
+                Log out
               </button>
             </div>
           </div>

@@ -14,7 +14,7 @@ const KEEP = [SHELL_CACHE, IMAGE_CACHE]
 
 // The app's pages. Offline, Next.js can't fetch the page you switch to and
 // loads it as a whole page instead, so each one needs a saved copy.
-const PAGES = ['/', '/history', '/stats', '/profile', '/login']
+const PAGES = ['/', '/history', '/plans', '/stats', '/profile', '/login']
 
 // Saves every page and the scripts, styles and fonts it starts with, so a
 // page works offline without having been opened before. Runs when the worker

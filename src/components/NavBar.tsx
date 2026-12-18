@@ -16,7 +16,7 @@ type Props = {
 }
 
 const NavBar = ({ classname }: Props) => {
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
   const { locationData } = useLocations()
   const pathname = usePathname()
 
@@ -48,6 +48,9 @@ const NavBar = ({ classname }: Props) => {
           <Link href={'/history'} className={linkClass('/history')}>
             History
           </Link>
+          <Link href={'/plans'} className={linkClass('/plans')}>
+            Plans
+          </Link>
           <Link href={'/stats'} className={linkClass('/stats')}>
             Stats
           </Link>
@@ -65,9 +68,6 @@ const NavBar = ({ classname }: Props) => {
             <span className="hidden sm:inline">{displayName}</span>
             <UserIcon photoURL={photoURL} />
           </Link>
-          <button onClick={() => logout()} className="btn btn-error btn-small">
-            Logout
-          </button>
         </div>
       </Container>
     </div>
