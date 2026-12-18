@@ -1,11 +1,22 @@
 'use client'
 
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 
 import { useAuth } from '@/lib/AuthContext'
+import {
+  favoritePlaces,
+  knownPlaces,
+  searchKnownPlaces,
+} from '@/lib/knownPlaces'
 import { useLocations } from '@/lib/LocationContext'
 import { pastLocations } from '@/lib/locations'
-import { resolvePlace } from '@/lib/places'
+import { resolvePlace, samePlace } from '@/lib/places'
 import type { Here } from '@/lib/spot'
 import {
   CityOption,
@@ -33,6 +44,9 @@ const GEO_ERROR_MESSAGES: Record<number, string> = {
   3: 'Timed out while getting your location. Please try again.',
 }
 
+// How many of your most-visited places show as quick picks.
+const FAVORITES = 5
+
 const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   const [query, setQuery] = useState<string>(value ? formatCity(value) : '')
   // Search results and the text they were found for. They only show while
@@ -40,7 +54,8 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   const [results, setResults] = useState<{
     query: string
     cities: CityOption[]
-    // Why the search failed: no internet here, or search itself is down.
+    // Why the search failed: no internet here (then `cities` are the matching
+    // places logged before, which need no internet), or search itself is down.
     failed: false | 'offline' | 'down'
   }>({ query: '', cities: [], failed: false })
   // Bumped by "Try again" to repeat a search that failed.
@@ -98,6 +113,18 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   const inGroup = (c: CityOption) =>
     groupPlaces.has(`${normalizeName(c.city)}|${normalizeName(c.country)}`)
 
+  // Places logged before can be picked without the search service, so also
+  // offline: your most-visited ones as quick picks (not the one you're in),
+  // and everyone's as what typing finds while offline.
+  const known = knownPlaces(locationData, user?.uid, now)
+  const favorites = favoritePlaces(
+    known.filter((k) => !samePlace(k.place, lastHere)),
+    FAVORITES
+  )
+  const searchKnown = useEffectEvent((text: string) =>
+    searchKnownPlaces(known, text, 6)
+  )
+
   // Nothing to search for, or the box already shows the selected city.
   const q = query.trim()
   const searchable = q.length >= 2 && !(value && q === formatCity(value))
@@ -126,6 +153,7 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
         })
       } catch (err) {
         failed = err instanceof OfflineError ? 'offline' : 'down'
+        if (failed === 'offline') cities = searchKnown(q)
       }
       if (cancelled) return
       setResults({ query: q, cities, failed })
@@ -443,11 +471,34 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
           City search is slow right now. Still looking...
         </div>
       )}
+      {favorites.length > 0 && !value && !q && !isLocating && (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
+          <span className="opacity-70">Your places:</span>
+          {favorites.map(({ place }) => (
+            <button
+              key={place.placeId ?? formatCity(place)}
+              type="button"
+              // Keeps the box from losing focus (and clearing) mid-tap.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setError(null)
+                setLocated(null)
+                pickSuggestion(place)
+              }}
+              className="btn btn-outline btn-xs font-normal"
+            >
+              {place.city}
+            </button>
+          ))}
+        </div>
+      )}
       {searchFailed && (
         <div className="mt-1 text-sm">
-          {searchFailed === 'offline'
-            ? "You're offline, so city search can't look anything up."
-            : "City search isn't answering right now."}{' '}
+          {searchFailed === 'down'
+            ? "City search isn't answering right now."
+            : suggestions.length
+              ? "You're offline, so these are only places logged before."
+              : "You're offline, and nobody has logged a place with that name before."}{' '}
           <button type="button" onClick={retrySearch} className="link">
             Try again
           </button>
