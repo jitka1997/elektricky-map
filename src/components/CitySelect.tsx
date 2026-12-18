@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react'
 
 import CitySearch from '@/components/CitySearch'
 import Container from '@/components/Container'
+import RepeatConfirm from '@/components/RepeatConfirm'
 import TravelModePicker from '@/components/TravelModePicker'
 import { useAuth } from '@/lib/AuthContext'
 import { toDateTimeLocal } from '@/lib/dates'
@@ -13,7 +14,13 @@ import {
   writeLocationToFirestore,
 } from '@/lib/firebase'
 import { useLocations } from '@/lib/LocationContext'
-import { neighborsAt, pastLocations, sameCity } from '@/lib/locations'
+import {
+  neighborsAt,
+  pastLocations,
+  repeatAt,
+  repeatNote,
+  sameCity,
+} from '@/lib/locations'
 import { shortName } from '@/lib/names'
 import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
@@ -33,6 +40,8 @@ const LocationSelect: React.FC = () => {
   const [dateTime, setDateTime] = useState('')
   const [isUploading, setIsUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The "Log Prague again?" pop-up is open.
+  const [confirmRepeat, setConfirmRepeat] = useState(false)
   // After logging: which friends are already in that city (a pop-up that
   // closes itself after a few seconds).
   const [meetMessage, setMeetMessage] = useState<string | null>(null)
@@ -49,16 +58,11 @@ const LocationSelect: React.FC = () => {
   // The time this entry would be logged at (now, unless changed).
   const logTime = customTime ? new Date(dateTime).getTime() : now
 
-  // Block a consecutive duplicate: the picked city matches the entry right
-  // before or after the log time.
+  // The entries right before and after the log time.
   const myLocations =
     locationData.find((u) => u.userId === user?.uid)?.locations ?? []
   const neighbors =
     selectedCity && !isNaN(logTime) ? neighborsAt(myLocations, logTime) : null
-  const isAdjacentSame =
-    !!neighbors &&
-    (sameCity(selectedCity, neighbors.newer) ||
-      sameCity(selectedCity, neighbors.older))
 
   // Your exact spot: offered for an entry for now made with your location,
   // and possible when the position is precise.
@@ -68,6 +72,11 @@ const LocationSelect: React.FC = () => {
   // Already in that city: the exact spot moves your current pin instead of
   // logging the city again.
   const movesPin = withSpot && sameCity(selectedCity, neighbors?.older)
+  // The same city as the entry right before or after: allowed, but asked
+  // about first (see RepeatConfirm).
+  const repeat = movesPin ? null : repeatAt(myLocations, selectedCity, logTime)
+  const repeatWarning =
+    repeat && selectedCity ? repeatNote(selectedCity.city, repeat) : null
   const roughness = !here
     ? ''
     : here.accuracy < 1000
@@ -105,8 +114,6 @@ const LocationSelect: React.FC = () => {
       setIsUploading(true)
       if (!user) throw new Error('User not authenticated')
       if (!selectedCity) throw new Error('No city selected')
-      if (isAdjacentSame && !movesPin)
-        throw new Error('Same as an adjacent entry')
       if (isNaN(logTime)) throw new Error('Invalid date/time')
       const when = customTime ? new Date(dateTime) : null
       const spot = withSpot && here ? toSpot(here) : null
@@ -147,13 +154,16 @@ const LocationSelect: React.FC = () => {
           },
         })
 
-        // Električky in that city get a notification (for now or planned).
-        // The new pin shows up by itself: the live data includes our own
-        // writes straight away.
+        // Električky in that city get a notification (for now or planned;
+        // not for a repeat, see the arrival route). The new pin shows up by
+        // itself: the live data includes our own writes straight away.
         notifyNewEntry(id)
         setMeetMessage(
           [
-            friendsThereMessage(selectedCity, when),
+            // Already there: friends there knew that already.
+            repeat && !repeat.next
+              ? null
+              : friendsThereMessage(selectedCity, when),
             isOffline() &&
               "You're offline: it's saved on this phone and uploads by itself once you're back online.",
           ]
@@ -193,13 +203,10 @@ const LocationSelect: React.FC = () => {
             />
           </div>
           <button
-            onClick={submitLocationToFirestore}
-            disabled={
-              !selectedCity ||
-              isUploading ||
-              (isAdjacentSame && !movesPin) ||
-              isNaN(logTime)
+            onClick={() =>
+              repeat ? setConfirmRepeat(true) : submitLocationToFirestore()
             }
+            disabled={!selectedCity || isUploading || isNaN(logTime)}
             className="btn btn-primary"
           >
             {isUploading
@@ -263,16 +270,24 @@ const LocationSelect: React.FC = () => {
             </>
           )}
         </div>
-        {isAdjacentSame && (
+        {(movesPin || repeatWarning) && (
           <div className="text-base-content/70 mt-2 text-sm">
-            {customTime
-              ? 'Same as an adjacent entry — pick a different city or time.'
-              : movesPin
-                ? `You're already in ${selectedCity?.city}, so this just moves your pin to your exact spot.`
-                : `You're already in ${selectedCity?.city}.`}
+            {movesPin
+              ? `You're already in ${selectedCity?.city}, so this just moves your pin to your exact spot.`
+              : repeatWarning}
           </div>
         )}
       </Container>
+      <RepeatConfirm
+        city={selectedCity?.city ?? null}
+        note={confirmRepeat ? repeatWarning : null}
+        action="Log it again"
+        onCancel={() => setConfirmRepeat(false)}
+        onConfirm={() => {
+          setConfirmRepeat(false)
+          submitLocationToFirestore()
+        }}
+      />
       {error && <div className="text-sm text-red-500">{error}</div>}
       {meetMessage && (
         <div className="pointer-events-none fixed inset-x-0 top-[72px] z-[2000] flex justify-center px-4">

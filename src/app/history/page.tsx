@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from 'react'
 
 import CitySearch from '@/components/CitySearch'
 import Container from '@/components/Container'
+import RepeatConfirm from '@/components/RepeatConfirm'
 import TravelModeIcon from '@/components/TravelModeIcon'
 import TravelModePicker from '@/components/TravelModePicker'
 import UserIcon from '@/components/UserIcon'
@@ -17,7 +18,7 @@ import {
   writeLocationToFirestore,
 } from '@/lib/firebase'
 import { useLocations } from '@/lib/LocationContext'
-import { isFuture, neighborsAt, sameCity } from '@/lib/locations'
+import { isFuture, repeatAt, repeatNote, sameCity } from '@/lib/locations'
 import { shortName } from '@/lib/names'
 import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
@@ -56,6 +57,10 @@ const HistoryView = () => {
   const [addDateTime, setAddDateTime] = useState('')
   const [addMode, setAddMode] = useState<TravelMode>(DEFAULT_TRAVEL_MODE)
   const [isAdding, setIsAdding] = useState(false)
+  // The "Log Prague again?" pop-up, for the add or the edit window.
+  const [confirmRepeat, setConfirmRepeat] = useState<'add' | 'edit' | null>(
+    null
+  )
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -121,7 +126,7 @@ const HistoryView = () => {
   }
 
   const saveAdd = async () => {
-    if (!addCity || !addDateTime || addAdjacentSame) return
+    if (!addCity || !addDateTime) return
     const when = new Date(addDateTime)
     if (isNaN(when.getTime())) return
 
@@ -214,29 +219,27 @@ const HistoryView = () => {
       editSpotRemoved)
   )
 
-  // Block saving if the picked city matches the entry right before or after
-  // the (possibly new) time, which would create a consecutive duplicate.
-  const matchesAdjacent = (() => {
-    if (!editingLocation || isNaN(editTime)) return false
-    const { newer, older } = neighborsAt(
-      myLocations,
-      editTime,
-      editingLocation.id
-    )
-    return sameCity(editCity, newer) || sameCity(editCity, older)
-  })()
+  // A warning (and a question before saving) when the picked city matches the
+  // entry right before or after the (possibly new) time. Not when only the
+  // travel mode or spot changes: then any repeat was there already.
+  const editRepeat =
+    editingLocation && (editTimeChanged || !sameCity(editCity, editingLocation))
+      ? repeatAt(myLocations, editCity, editTime, editingLocation.id)
+      : null
+  const editWarning =
+    editRepeat && editCity ? repeatNote(editCity.city, editRepeat) : null
 
-  // Same guard for the add modal.
-  const addAdjacentSame = (() => {
-    const t = addDateTime ? new Date(addDateTime).getTime() : NaN
-    if (!addCity || isNaN(t)) return false
-    const { newer, older } = neighborsAt(myLocations, t)
-    return sameCity(addCity, newer) || sameCity(addCity, older)
-  })()
+  // The same for the add window.
+  const addRepeat = repeatAt(
+    myLocations,
+    addCity,
+    addDateTime ? new Date(addDateTime).getTime() : NaN
+  )
+  const addWarning =
+    addRepeat && addCity ? repeatNote(addCity.city, addRepeat) : null
 
   const saveEdit = async () => {
-    if (!editingLocation?.id || !editCity || !editChanged || matchesAdjacent)
-      return
+    if (!editingLocation?.id || !editCity || !editChanged) return
     setIsSaving(true)
     const changes = {
       city: editCity.city,
@@ -495,9 +498,9 @@ const HistoryView = () => {
               )}
             </div>
           )}
-          {matchesAdjacent && (
+          {editWarning && (
             <div className="text-base-content/70 mt-2 text-sm">
-              Same as an adjacent entry — pick a different city or time.
+              {editWarning}
             </div>
           )}
           <div className="modal-action">
@@ -512,8 +515,10 @@ const HistoryView = () => {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={saveEdit}
-              disabled={isSaving || !editChanged || matchesAdjacent}
+              onClick={() =>
+                editWarning ? setConfirmRepeat('edit') : saveEdit()
+              }
+              disabled={isSaving || !editChanged}
             >
               {isSaving ? 'Saving...' : 'Save'}
             </button>
@@ -546,9 +551,9 @@ const HistoryView = () => {
               <TravelModePicker value={addMode} onChange={setAddMode} />
             </div>
           )}
-          {addAdjacentSame && (
+          {addWarning && (
             <div className="text-base-content/70 mt-2 text-sm">
-              Same as an adjacent entry — pick a different city or time.
+              {addWarning}
             </div>
           )}
           <div className="modal-action">
@@ -563,8 +568,8 @@ const HistoryView = () => {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={saveAdd}
-              disabled={isAdding || !addCity || !addDateTime || addAdjacentSame}
+              onClick={() => (addWarning ? setConfirmRepeat('add') : saveAdd())}
+              disabled={isAdding || !addCity || !addDateTime}
             >
               {isAdding ? 'Adding...' : 'Add'}
             </button>
@@ -577,6 +582,24 @@ const HistoryView = () => {
           onClick={() => !isAdding && closeAdd()}
         />
       </div>
+
+      <RepeatConfirm
+        city={(confirmRepeat === 'edit' ? editCity : addCity)?.city ?? null}
+        note={
+          confirmRepeat === 'edit'
+            ? editWarning
+            : confirmRepeat === 'add'
+              ? addWarning
+              : null
+        }
+        action={confirmRepeat === 'edit' ? 'Save anyway' : 'Add anyway'}
+        onCancel={() => setConfirmRepeat(null)}
+        onConfirm={() => {
+          setConfirmRepeat(null)
+          if (confirmRepeat === 'edit') saveEdit()
+          else saveAdd()
+        }}
+      />
     </Container>
   )
 }

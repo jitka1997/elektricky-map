@@ -38,7 +38,8 @@ const validTimeZone = (tz: unknown) => {
  * whose latest location is that city: "Ani just rolled into Brno" for an entry
  * logged for about now, or "Next stop: Brno! Ani is on the way" for a planned
  * one.
- * Entries logged for the past don't notify anyone. Each entry notifies once.
+ * Entries logged for the past don't notify anyone, nor a repeat of the city
+ * you were in. Each entry notifies once.
  */
 async function notifyArrival(request: Request) {
   const userId = await authenticate(request)
@@ -67,6 +68,17 @@ async function notifyArrival(request: Request) {
         ? 'arrived'
         : null
   if (!kind) return Response.json({ sent: 0 })
+
+  // Logging a city you're already in (allowed, after a warning) isn't
+  // arriving there.
+  const before = await userRef
+    .collection('locations')
+    .where('createdAt', '<', loc.createdAt)
+    .orderBy('createdAt', 'desc')
+    .limit(1)
+    .get()
+  const previous = before.docs[0]?.data()
+  if (previous && sameAs(previous, loc)) return Response.json({ sent: 0 })
 
   // Only once per entry, even if the app calls again.
   try {

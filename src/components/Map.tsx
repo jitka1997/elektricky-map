@@ -110,6 +110,9 @@ type BaseMarker = {
 // Distance (in pixels) each avatar is pushed from the shared center when
 // several users share the same city.
 const SPREAD_RADIUS_PX = 8
+// Pins closer than this on screen (in pixels) are spread out too, like pins in
+// the same city: about the gap between spread-out pins.
+const OVERLAP_PX = 24
 
 const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
   const map = useMap()
@@ -149,25 +152,34 @@ const UserMarkers = ({ hiddenUserId }: { hiddenUserId: string | null }) => {
     })
   }
 
-  // Group users that share (rounded) coordinates — i.e. the same city, or the
-  // same exact spot.
-  // (Plain object, not a Map — the component is named `Map` and shadows it.)
-  const groups: Record<string, BaseMarker[]> = {}
-  for (const m of base) {
-    const key = `${m.lat.toFixed(4)},${m.lng.toFixed(4)}`
-    ;(groups[key] ??= []).push(m)
-  }
-
+  // Group users whose pins would sit on top of each other at this zoom: the
+  // same city, the same exact spot, or an exact spot near someone at the city
+  // centre. (Each pin joins the group of any pin close to it.)
   const zoom = map.getZoom()
+  const points = base.map((m) => map.project([m.lat, m.lng], zoom))
+  const groupOf = base.map((_, i) => i)
+  const find = (i: number): number =>
+    groupOf[i] === i ? i : (groupOf[i] = find(groupOf[i]))
+  points.forEach((p, i) => {
+    for (let j = 0; j < i; j++)
+      if (p.distanceTo(points[j]) < OVERLAP_PX) groupOf[find(i)] = find(j)
+  })
+  // (Plain object, not a Map — the component is named `Map` and shadows it.)
+  const groups: Record<number, number[]> = {}
+  base.forEach((_, i) => (groups[find(i)] ??= []).push(i))
+
   const placed: (BaseMarker & { renderLat: number; renderLng: number })[] = []
-  for (const arr of Object.values(groups)) {
+  for (const members of Object.values(groups)) {
+    const arr = members.map((i) => base[i])
     if (arr.length === 1) {
       placed.push({ ...arr[0], renderLat: arr[0].lat, renderLng: arr[0].lng })
       continue
     }
-    // Fan the group out into a circle around the shared center, using pixel
-    // offsets so the spacing looks consistent regardless of zoom.
-    const center = map.project([arr[0].lat, arr[0].lng], zoom)
+    // Fan the group out into a circle around its middle, using pixel offsets
+    // so the spacing looks consistent regardless of zoom.
+    const center = members
+      .reduce((sum, i) => sum.add(points[i]), L.point(0, 0))
+      .divideBy(members.length)
     const radius = SPREAD_RADIUS_PX + arr.length * 2
     arr.forEach((m, i) => {
       const angle = (2 * Math.PI * i) / arr.length
