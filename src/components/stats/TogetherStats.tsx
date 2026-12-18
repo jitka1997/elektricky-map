@@ -1,14 +1,21 @@
+import { useState } from 'react'
+
 import { Empty } from '@/components/stats/MeStats'
 import PlaceBars from '@/components/stats/PlaceBars'
 import UserIcon from '@/components/UserIcon'
 import {
+  calendarDays,
+  DAY,
   daysAgo,
+  formatDay,
   formatDays,
   formatRange,
   homeOf,
+  type Overlap,
   placeColor,
   plural,
   type StatsPerson,
+  type Stay,
   type Together,
   together,
 } from '@/lib/stats'
@@ -134,6 +141,8 @@ const TogetherStats = ({
           </div>
           {selected.tg.overlaps.length ? (
             <PairDetails
+              // A new pair starts with no day picked.
+              key={`${a.id} ${b.id}`}
               tg={selected.tg}
               a={a}
               b={b}
@@ -169,6 +178,14 @@ const PairDetails = ({
   const longest = tg.longest!
   const isNow = last.end >= now - 60_000
   const lastText = daysAgo(last.end, now)
+  // The moment picked on the timeline (by sliding along it, or from the list
+  // below it), and whether the list shows every time together.
+  const [picked, setPicked] = useState<number | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  const pickedOverlap =
+    picked === null ? undefined : covering(tg.overlaps, picked)
+  const newestFirst = [...tg.overlaps].reverse()
+  const LIST_SHORT = 5
 
   return (
     <>
@@ -199,7 +216,62 @@ const PairDetails = ({
         <p className="text-xs font-semibold tracking-wide uppercase opacity-70">
           Side by side
         </p>
-        <Timeline tg={tg} a={a} b={b} who={who} from={from} now={now} />
+        <Timeline
+          tg={tg}
+          a={a}
+          b={b}
+          who={who}
+          from={from}
+          now={now}
+          picked={picked}
+          onPick={setPicked}
+        />
+      </div>
+      <div className="flex flex-col gap-2">
+        <p className="text-xs font-semibold tracking-wide uppercase opacity-70">
+          Each time together
+        </p>
+        <div className="flex flex-col gap-1">
+          {(showAll ? newestFirst : newestFirst.slice(0, LIST_SHORT)).map(
+            (o) => (
+              <button
+                key={o.start}
+                type="button"
+                aria-pressed={o === pickedOverlap}
+                // Shows it on the timeline above.
+                onClick={() => setPicked((o.start + o.end) / 2)}
+                className={`rounded-field grid grid-cols-[0.75rem_minmax(0,1fr)_auto] items-center gap-x-3 border px-3 py-2 text-left text-sm ${
+                  o === pickedOverlap
+                    ? 'border-base-300 bg-base-100'
+                    : 'hover:bg-base-300/50 border-transparent'
+                }`}
+              >
+                <span
+                  className="h-3 w-3 rounded-sm"
+                  style={{ background: placeColor(o.place) }}
+                />
+                <span className="flex min-w-0 flex-wrap gap-x-2">
+                  <span className="font-semibold">{o.place.city}</span>
+                  <span className="opacity-70">
+                    {formatRange(o.start, o.end)}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums">
+                  {formatDays(calendarDays([o]))}
+                </span>
+              </button>
+            )
+          )}
+        </div>
+        {newestFirst.length > LIST_SHORT && (
+          <button
+            type="button"
+            className="link w-fit text-sm"
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll ? 'Show fewer' : `Show all ${newestFirst.length}`}
+          </button>
+        )}
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-xs font-semibold tracking-wide uppercase opacity-70">
@@ -229,8 +301,13 @@ const Moment = ({
   </div>
 )
 
+// The stay or time together that covers moment `t`.
+const covering = <T extends Stay | Overlap>(periods: T[], t: number) =>
+  periods.find((p) => p.start <= t && t <= p.end)
+
 // Both people's stays as colored ribbons over the period, with the time they
-// were in the same city highlighted between them.
+// were in the same city highlighted between them. Sliding along it (a finger,
+// the mouse or the arrow keys) picks a day, described in the card underneath.
 const Timeline = ({
   tg,
   a,
@@ -238,6 +315,8 @@ const Timeline = ({
   who,
   from: periodFrom,
   now,
+  picked,
+  onPick,
 }: {
   tg: Together
   a: StatsPerson
@@ -245,6 +324,8 @@ const Timeline = ({
   who: (p: StatsPerson) => string
   from: number
   now: number
+  picked: number | null
+  onPick: (t: number) => void
 }) => {
   // Start when the first of the two began logging, if that's later.
   const firstLog = Math.min(
@@ -255,25 +336,32 @@ const Timeline = ({
   const span = Math.max(now - from, 1)
   const pos = (t: number) => ((Math.max(t, from) - from) / span) * 100
 
-  const row = (p: StatsPerson) => {
-    const home = homeOf(p.stays, periodFrom, now)
-    return p.stays
+  const homeKey = (p: StatsPerson) => homeOf(p.stays, periodFrom, now)?.key
+  const colorOf = (p: StatsPerson, s: Stay) =>
+    s.place.key === homeKey(p) ? 'var(--color-base-300)' : placeColor(s.place)
+
+  const row = (p: StatsPerson) =>
+    p.stays
       .filter((s) => s.end > from)
       .map((s) => (
         <span
           key={s.start}
-          title={`${s.place.city} · ${formatRange(s.start, s.end)}`}
           className="absolute inset-y-0 min-w-0.5"
           style={{
             left: `${pos(s.start)}%`,
             width: `${pos(s.end) - pos(s.start)}%`,
-            background:
-              s.place.key === home?.key
-                ? 'var(--color-base-300)'
-                : placeColor(s.place),
+            background: colorOf(p, s),
           }}
         />
       ))
+
+  // The picked day, if it's inside what the timeline shows.
+  const t = picked !== null && picked >= from && picked <= now ? picked : null
+  const overlap = t === null ? undefined : covering(tg.overlaps, t)
+  const pickAt = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width))
+    onPick(from + x * span)
   }
 
   // Month ticks; only quarters when the range is long.
@@ -298,9 +386,40 @@ const Timeline = ({
     })
   }
 
+  const whereLine = (p: StatsPerson) => {
+    const stay = t === null ? undefined : covering(p.stays, t)
+    return (
+      <div className="flex items-baseline gap-2">
+        <span
+          className="h-3 w-3 shrink-0 translate-y-0.5 rounded-sm"
+          style={{
+            background: stay ? colorOf(p, stay) : 'transparent',
+          }}
+        />
+        <span className="min-w-0">
+          <span className="font-semibold">{who(p)}</span>{' '}
+          {stay ? (
+            <>
+              in {stay.place.city}
+              <span className="opacity-70">
+                {' · '}
+                {/* Still there: no end to show. */}
+                {stay.end >= now - 60_000
+                  ? `since ${formatDay(stay.start)}`
+                  : formatRange(stay.start, stay.end)}
+              </span>
+            </>
+          ) : (
+            <span className="opacity-70">hadn&apos;t logged anything yet</span>
+          )}
+        </span>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
+      <div className="relative grid grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5">
         <span className="truncate text-right text-xs font-bold">{who(a)}</span>
         <div className="bg-base-100 relative h-6 overflow-hidden rounded-md">
           {row(a)}
@@ -311,7 +430,6 @@ const Timeline = ({
           {tg.overlaps.map((o) => (
             <span
               key={o.start}
-              title={`Together in ${o.place.city} · ${formatRange(o.start, o.end)}`}
               className="bg-base-content absolute inset-y-0 min-w-0.5 rounded-sm"
               style={{
                 left: `${pos(o.start)}%`,
@@ -336,6 +454,68 @@ const Timeline = ({
             </span>
           ))}
         </div>
+        {/* Over the rows (past the names column): takes the sliding, and
+            draws the picked day. Sliding sideways picks; up and down still
+            scrolls the page. */}
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Day to look at"
+          aria-valuemin={from}
+          aria-valuemax={now}
+          aria-valuenow={t ?? now}
+          aria-valuetext={formatDay(t ?? now)}
+          className="absolute inset-y-0 right-0 left-15 cursor-crosshair touch-pan-y"
+          onPointerDown={pickAt}
+          onPointerMove={pickAt}
+          onKeyDown={(e) => {
+            const step =
+              e.key === 'ArrowLeft' ? -DAY : e.key === 'ArrowRight' ? DAY : 0
+            if (!step) return
+            e.preventDefault()
+            onPick(Math.min(now, Math.max(from, (t ?? now) + step)))
+          }}
+        >
+          {overlap && (
+            // The whole time together around the picked day.
+            <span
+              className="border-base-content absolute top-0 bottom-6 -mx-0.5 min-w-1.5 rounded-md border-2"
+              style={{
+                left: `${pos(overlap.start)}%`,
+                width: `${pos(overlap.end) - pos(overlap.start)}%`,
+              }}
+            />
+          )}
+          {t !== null && (
+            <span
+              className="bg-base-content absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full"
+              style={{ left: `${pos(t)}%` }}
+            />
+          )}
+        </div>
+      </div>
+      <div
+        aria-live="polite"
+        className="bg-base-100 rounded-field flex min-h-22 flex-col justify-center gap-1 px-4 py-3 text-sm"
+      >
+        {t === null ? (
+          <span className="opacity-70">
+            Slide along the timeline to see where you both were on a day.
+          </span>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-x-2">
+              <span className="font-bold">{formatDay(t)}</span>
+              {overlap && (
+                <span className="badge badge-neutral badge-sm">
+                  Together · {formatDays(calendarDays([overlap]))}
+                </span>
+              )}
+            </div>
+            {whereLine(a)}
+            {whereLine(b)}
+          </>
+        )}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
         <Swatch color="var(--color-base-300)">Home</Swatch>
