@@ -49,6 +49,10 @@ const MeStats = ({
   const format =
     rankBy === 'time' ? formatDays : (v: number) => plural(v, 'visit')
 
+  // Whole percents that add up to 100.
+  const homePercent = Math.round(st.homeShare * 100)
+  const awayPercent = st.tracked ? 100 - homePercent : 0
+
   const records = RECORDS.flatMap((id) => {
     const text = describeRecord(id, st, periodWord, name)
     return text ? [{ id, ...text }] : []
@@ -70,7 +74,7 @@ const MeStats = ({
         <Headline
           label="Away from home"
           value={formatDays(st.away)}
-          detail={`${st.tracked ? Math.round((st.away / st.tracked) * 100) : 0}% of the time ${periodWord}`}
+          detail={`${awayPercent}% of the time ${periodWord}`}
         />
         <Headline
           label="Entries"
@@ -110,7 +114,7 @@ const MeStats = ({
                   {format(homeValue)}
                   {rankBy === 'time' &&
                     st.tracked > 0 &&
-                    ` · ${Math.round((homeValue / st.tracked) * 100)}% of the time`}
+                    ` · ${homePercent}% of the time`}
                 </span>
               </div>
             )}

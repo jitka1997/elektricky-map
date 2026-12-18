@@ -210,6 +210,15 @@ export const personStats = (
   const tracked = calendarDays([
     { start: Math.max(from, entries[0]?.time ?? from), end: to },
   ])
+  // The share of the time (0 to 1) spent at home; the rest is away. By the
+  // clock, not in days: a day you travel counts as a day both at home and
+  // away, so shares of days add up to more than 100%.
+  const timeIn = (list: Stay[]) =>
+    list.reduce((sum, s) => sum + (s.end - s.start), 0)
+  const allTime = timeIn(inPeriod)
+  const homeShare = allTime
+    ? timeIn(inPeriod.filter((s) => s.place.key === home?.key)) / allTime
+    : 0
   const entryCount = entries.filter(
     (e) => e.time >= from && e.time <= to
   ).length
@@ -291,6 +300,7 @@ export const personStats = (
     aroundEarth: km / EARTH_KM,
     away,
     tracked,
+    homeShare,
     entryCount,
     lastEntry: entries[entries.length - 1] as Entry | undefined,
     longestLeg,
