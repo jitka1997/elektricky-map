@@ -420,6 +420,29 @@ export const placeColor = (place: Place) => {
   return PALETTE[Math.abs(h) % PALETTE.length]
 }
 
+/**
+ * Colors for places shown side by side, where the same color has to mean the
+ * same city: each place's own color while it's free, otherwise the next free
+ * one (they only repeat past the palette's size).
+ */
+export const distinctPlaceColors = (places: Place[]) => {
+  const colors = new Map<string, string>()
+  const used = new Set<string>()
+  for (const place of places) {
+    if (colors.has(place.key)) continue
+    let color = placeColor(place)
+    if (used.has(color) && used.size < PALETTE.length) {
+      const start = PALETTE.indexOf(color)
+      color = PALETTE.map((_, i) => PALETTE[(start + i) % PALETTE.length]).find(
+        (c) => !used.has(c)
+      )!
+    }
+    used.add(color)
+    colors.set(place.key, color)
+  }
+  return colors
+}
+
 export const MODE_COLORS: Record<TravelMode, string> = {
   train: PALETTE[0],
   bus: PALETTE[1],

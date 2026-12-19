@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 
 import Container from '@/components/Container'
 import { useEntryEditor } from '@/components/EntryEditor'
+import PlansTimeline from '@/components/PlansTimeline'
 import TravelModeIcon from '@/components/TravelModeIcon'
 import UserIcon from '@/components/UserIcon'
 import { useAuth } from '@/lib/AuthContext'
@@ -12,7 +13,7 @@ import { formatTime, toDate } from '@/lib/dates'
 import type { LocationEntry } from '@/lib/firebase'
 import { useLocations } from '@/lib/LocationContext'
 import { isFuture } from '@/lib/locations'
-import { shortName } from '@/lib/names'
+import { listNames, shortName } from '@/lib/names'
 import { samePlace } from '@/lib/places'
 import { DAY } from '@/lib/stats'
 import type { LocationData } from '@/lib/types'
@@ -37,12 +38,6 @@ const dayText = (t: number, now: number) =>
       year: 'numeric',
     }),
   })
-
-/** "Bára", "Bára and Timea", "Bára, Timea and You". */
-const listNames = (names: string[]) =>
-  names.length < 2
-    ? names.join('')
-    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
 // Everyone's planned entries (logged for a time still to come), soonest
 // first: who is going where next, and who will be there when they arrive.
@@ -124,68 +119,75 @@ const PlansPage = () => {
           </div>
         </div>
       ) : (
-        <div className="card bg-base-200 overflow-hidden shadow-md">
-          <div className="divide-base-300 divide-y">
-            {plans.map((plan) => {
-              const { who, entry, time } = plan
-              const isOwn = who.userId === user.uid
-              const others = thereToo(plan)
-              return (
-                <div
-                  key={`${who.userId} ${entry.id ?? time}`}
-                  className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex min-w-0 items-start gap-3">
-                    <UserIcon photoURL={who.photoURL} />
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-medium">
-                        <span className="font-bold">{nameOf(who)}</span>
-                        {' → '}
-                        <TravelModeIcon
-                          mode={entry.travelMode}
-                          className="mr-1"
-                        />
-                        {entry.city}, {entry.country}
-                      </h2>
-                      <p className="text-sm">
-                        <span className="font-semibold">
-                          {dayText(time, now)}
-                        </span>
-                        <span className="opacity-70">
-                          {' • '}
-                          {formatTime(entry.createdAt)}
-                          {' • '}
-                          {inDays(time, now)}
-                        </span>
-                      </p>
-                      {others.length > 0 && (
-                        <p className="text-sm opacity-80">
-                          🎉 {listNames(others)} will be there
+        <div className="flex flex-col gap-6">
+          <PlansTimeline
+            locationData={locationData}
+            meId={user.uid}
+            now={now}
+          />
+          <div className="card bg-base-200 overflow-hidden shadow-md">
+            <div className="divide-base-300 divide-y">
+              {plans.map((plan) => {
+                const { who, entry, time } = plan
+                const isOwn = who.userId === user.uid
+                const others = thereToo(plan)
+                return (
+                  <div
+                    key={`${who.userId} ${entry.id ?? time}`}
+                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-start gap-3">
+                      <UserIcon photoURL={who.photoURL} />
+                      <div className="min-w-0">
+                        <h2 className="text-lg font-medium">
+                          <span className="font-bold">{nameOf(who)}</span>
+                          {' → '}
+                          <TravelModeIcon
+                            mode={entry.travelMode}
+                            className="mr-1"
+                          />
+                          {entry.city}, {entry.country}
+                        </h2>
+                        <p className="text-sm">
+                          <span className="font-semibold">
+                            {dayText(time, now)}
+                          </span>
+                          <span className="opacity-70">
+                            {' • '}
+                            {formatTime(entry.createdAt)}
+                            {' • '}
+                            {inDays(time, now)}
+                          </span>
                         </p>
-                      )}
+                        {others.length > 0 && (
+                          <p className="text-sm opacity-80">
+                            🎉 {listNames(others)} will be there
+                          </p>
+                        )}
+                      </div>
                     </div>
+                    {isOwn && entry.id && (
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEdit(entry)}
+                          className="btn btn-outline btn-sm"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => askDelete(entry.id!)}
+                          className="btn btn-error btn-sm"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {isOwn && entry.id && (
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(entry)}
-                        className="btn btn-outline btn-sm"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => askDelete(entry.id!)}
-                        className="btn btn-error btn-sm"
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
           </div>
         </div>
       )}
