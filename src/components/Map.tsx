@@ -12,7 +12,14 @@ import {
   useRef,
   useState,
 } from 'react'
-import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
+import {
+  MapContainer,
+  Marker,
+  Polyline,
+  Popup,
+  TileLayer,
+  useMap,
+} from 'react-leaflet'
 
 import RecordOverlay from '@/components/RecordOverlay'
 import TravelModeIcon from '@/components/TravelModeIcon'
@@ -24,6 +31,7 @@ import { shortName } from '@/lib/names'
 import { pinOf } from '@/lib/spot'
 import { aheadText, localTimeAt } from '@/lib/timezones'
 import { travelIcon, travelImage, TravelMode } from '@/lib/travel'
+import type { LocationData } from '@/lib/types'
 
 // Street level, for a pin on someone's exact spot.
 const SPOT_ZOOM = 16
@@ -658,8 +666,8 @@ type View = { time: number; change?: Change }
 const SLIDER_STEPS = 1000
 
 // Under the map: drag back in time and every pin moves to where that person
-// was then; the arrows step from one arrival to the next. The map follows so
-// nobody is off screen (see KeepInView).
+// was then; the arrows step from one arrival to the next, and the map shows
+// that trip (see FollowTimeBar).
 const TimeBar = ({
   changes,
   now,
@@ -754,46 +762,75 @@ const TimeBar = ({
   )
 }
 
-// After the time bar moves: if someone's pin is off screen at the time shown,
-// the map moves (zooming out if it has to) until everyone fits. It waits for
-// the slider to rest, so the map doesn't jump around under a moving finger,
-// and stays where it is when everyone is already in view.
-const KeepInView = ({
-  at,
-  past,
+// Where that person was before this arrival (the city, never an exact spot).
+const cameFrom = (locationData: LocationData[], change: Change) => {
+  const before = pastLocations(
+    locationData.find((u) => u.userId === change.userId)?.locations ?? [],
+    change.time - 1
+  )[0]
+  return before ? L.latLng(before.latitude, before.longitude) : null
+}
+
+// The map follows the time bar. Stepping to an arrival frames that trip: where
+// the person came from and where they arrived. Dragging the slider waits for
+// it to rest, then only moves the map when the latest arrival at that time is
+// off screen. Everyone else stays wherever they are: with friends on several
+// continents, fitting everyone would show the whole world and nothing else.
+const FollowTimeBar = ({
+  view,
+  changes,
   moves,
 }: {
-  at: number
-  past: boolean
+  view: View | null
+  changes: Change[]
   // Counts the time bar's changes (0 = not touched yet).
   moves: number
 }) => {
   const map = useMap()
   const { locationData } = useLocations()
-  const fit = useEffectEvent(() => {
-    const pins = locationData.flatMap((u) => {
-      const loc = pastLocations(u.locations ?? [], at)[0]
-      if (!loc) return []
-      const pin = past ? loc : pinOf(loc)
-      return [L.latLng(pin.latitude, pin.longitude)]
-    })
-    if (!pins.length) return
-    const inView = map.getBounds().pad(-0.1)
-    if (pins.every((pin) => inView.contains(pin))) return
-    map.flyToBounds(L.latLngBounds(pins), {
-      // Room for the pins' height and the controls at the top.
-      paddingTopLeft: [24, 70],
-      paddingBottomRight: [24, 16],
-      maxZoom: 5,
-      duration: 0.6,
-    })
+  const follow = useEffectEvent(() => {
+    if (!view) return
+    const change = view.change ?? changes.findLast((c) => c.time <= view.time)
+    if (!change) return
+    const to = L.latLng(change.lat, change.lng)
+    if (!view.change && map.getBounds().pad(-0.1).contains(to)) return
+    const from = cameFrom(locationData, change)
+    if (from && !from.equals(to))
+      map.flyToBounds(L.latLngBounds([from, to]), {
+        // Room for the pins' height and the controls at the top.
+        paddingTopLeft: [40, 80],
+        paddingBottomRight: [40, 30],
+        maxZoom: 8,
+        duration: 0.6,
+      })
+    else map.flyTo(to, 6, { duration: 0.6 })
   })
+  const stepped = !!view?.change
   useEffect(() => {
     if (!moves) return
-    const timer = setTimeout(() => fit(), 400)
+    const timer = setTimeout(() => follow(), stepped ? 0 : 400)
     return () => clearTimeout(timer)
-  }, [moves])
+  }, [moves, stepped])
   return null
+}
+
+// The trip of the arrival the time bar was stepped to, as a line.
+const TripLine = ({ change }: { change: Change }) => {
+  const { locationData } = useLocations()
+  const from = cameFrom(locationData, change)
+  if (!from) return null
+  return (
+    <Polyline
+      positions={[from, [change.lat, change.lng]]}
+      pathOptions={{
+        className: 'journey-trail',
+        weight: 3,
+        opacity: 0.85,
+        dashArray: '6 8',
+      }}
+      interactive={false}
+    />
+  )
 }
 
 const Map = () => {
@@ -807,7 +844,7 @@ const Map = () => {
   // flySignal) returns the map to now.
   const [picked, setPicked] = useState<(View & { signal: number }) | null>(null)
   const view = picked && picked.signal === flySignal ? picked : null
-  // How many times the time bar was moved (see KeepInView).
+  // How many times the time bar was moved (see FollowTimeBar).
   const [moves, setMoves] = useState(0)
 
   // Every arrival so far, oldest first.
@@ -862,7 +899,8 @@ const Map = () => {
           ) : (
             <>
               <UserMarkers hiddenUserId={playingUserId} at={at} past={!!view} />
-              <KeepInView at={at} past={!!view} moves={moves} />
+              <FollowTimeBar view={view} changes={changes} moves={moves} />
+              {view?.change && <TripLine change={view.change} />}
               {/* Top-right control stack — flexbox spacing so the gap is
                   consistent across screen sizes regardless of each control's
                   height. */}
