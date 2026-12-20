@@ -30,7 +30,7 @@ import { pastLocations } from '@/lib/locations'
 import { shortName } from '@/lib/names'
 import { pinOf } from '@/lib/spot'
 import { aheadText, localTimeAt } from '@/lib/timezones'
-import { travelIcon, travelImage, TravelMode } from '@/lib/travel'
+import { journeyImage, travelIcon, TravelMode } from '@/lib/travel'
 import type { LocationData } from '@/lib/types'
 
 // Street level, for a pin on someone's exact spot.
@@ -298,7 +298,7 @@ const LocalTime = ({
 // journey player. The glyph sits in a `.journey-glyph` span that gets rotated /
 // flipped to face the travel direction (see orientGlyph).
 const makeModeIcon = (mode?: TravelMode) => {
-  const image = travelImage(mode)
+  const image = journeyImage(mode)
   const glyph = image
     ? `<img src="${image}" alt="" style="width:28px;height:28px;object-fit:contain" />`
     : `<div style="font-size:26px;line-height:1">${travelIcon(mode)}</div>`

@@ -13,21 +13,20 @@ export const TRAVEL_MODES: {
   { value: 'car', label: 'Car', icon: '🚗' },
   { value: 'bike', label: 'Bike', icon: '🚲' },
   { value: 'walk', label: 'Walk', icon: '🚶' },
-  { value: 'other', label: 'Other', icon: '🚊' },
+  { value: 'other', label: 'Other', icon: '❓' },
 ]
 
 export const DEFAULT_TRAVEL_MODE: TravelMode = 'other'
 
-/** Emoji for a travel mode (falls back to elektricka). */
+/** Emoji for a travel mode ("other" and older entries without one: a
+ * question mark, since we don't know how). */
 export const travelIcon = (mode?: TravelMode): string =>
-  TRAVEL_MODES.find((m) => m.value === mode)?.icon ?? '🚊'
+  TRAVEL_MODES.find((m) => m.value === mode)?.icon ?? '❓'
 
-// Modes can override the emoji with a custom image served from /public. The
-// generic "other" mode uses our tram favicon.
-export const TRAVEL_MODE_IMAGE: Partial<Record<TravelMode, string>> = {
-  other: '/favicon-32x32.png',
-}
-
-/** Custom image URL for a mode, if it has one (otherwise use travelIcon). */
-export const travelImage = (mode?: TravelMode): string | undefined =>
-  TRAVEL_MODE_IMAGE[mode ?? 'other']
+/**
+ * The picture that travels along a journey on the map instead of the emoji,
+ * for the modes that have one: a trip by "other" (or by nothing, for older
+ * entries) is played by our Električka, not by a question mark.
+ */
+export const journeyImage = (mode?: TravelMode): string | undefined =>
+  (mode ?? 'other') === 'other' ? '/favicon-32x32.png' : undefined
