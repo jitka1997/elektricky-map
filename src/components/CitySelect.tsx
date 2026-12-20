@@ -25,6 +25,7 @@ import { shortName } from '@/lib/names'
 import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
 import { type Here, SPOT_ACCURACY_M, toSpot } from '@/lib/spot'
+import { showToast } from '@/lib/toast'
 import { DEFAULT_TRAVEL_MODE, TravelMode } from '@/lib/travel'
 import { CityOption, isOffline } from '@/lib/utils'
 
@@ -127,6 +128,7 @@ const LocationSelect: React.FC = () => {
           locationId: currentId,
           locationData: { spot },
         })
+        showToast('Your pin moved to your exact spot')
       } else {
         const newLocation = {
           userId: user.uid,
@@ -158,17 +160,19 @@ const LocationSelect: React.FC = () => {
         // not for a repeat, see the arrival route). The new pin shows up by
         // itself: the live data includes our own writes straight away.
         notifyNewEntry(id)
+        showToast(
+          isOffline()
+            ? `${selectedCity.city} is saved on this phone and uploads once you're back online`
+            : when && when.getTime() > Date.now()
+              ? `Plan for ${selectedCity.city} added`
+              : `${selectedCity.city} logged`,
+          isOffline() ? { ms: 6000 } : {}
+        )
         setMeetMessage(
-          [
-            // Already there: friends there knew that already.
-            repeat && !repeat.next
-              ? null
-              : friendsThereMessage(selectedCity, when),
-            isOffline() &&
-              "You're offline: it's saved on this phone and uploads by itself once you're back online.",
-          ]
-            .filter(Boolean)
-            .join(' ') || null
+          // Already there: friends there knew that already.
+          repeat && !repeat.next
+            ? null
+            : friendsThereMessage(selectedCity, when)
         )
       }
 
@@ -183,6 +187,9 @@ const LocationSelect: React.FC = () => {
     } catch (err) {
       console.error('Error writing location to Firestore:', err)
       setError('Failed to save location')
+      showToast('That could not be saved. Please try again.', {
+        kind: 'error',
+      })
     } finally {
       setIsUploading(false)
     }

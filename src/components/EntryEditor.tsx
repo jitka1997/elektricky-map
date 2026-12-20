@@ -17,6 +17,7 @@ import { useLocations } from '@/lib/LocationContext'
 import { repeatAt, repeatNote, sameCity } from '@/lib/locations'
 import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
+import { showToast } from '@/lib/toast'
 import { DEFAULT_TRAVEL_MODE, TravelMode } from '@/lib/travel'
 import { CityOption, kmBetween, NEARBY_RADIUS_KM } from '@/lib/utils'
 
@@ -65,8 +66,11 @@ export const useEntryEditor = () => {
         locationId: pendingDelete,
       })
       setPendingDelete(null)
+      showToast('Entry deleted')
     } catch {
-      window.alert('Failed to delete location. Please try again.')
+      showToast('That could not be deleted. Please try again.', {
+        kind: 'error',
+      })
     } finally {
       setIsDeleting(false)
     }
@@ -110,8 +114,15 @@ export const useEntryEditor = () => {
       // Električky in that city hear about it if it's for now or planned.
       notifyNewEntry(id)
       closeAdd()
+      showToast(
+        when.getTime() > Date.now()
+          ? `Plan for ${base.city} added`
+          : `${base.city} added`
+      )
     } catch {
-      window.alert('Failed to add location. Please try again.')
+      showToast('That could not be added. Please try again.', {
+        kind: 'error',
+      })
     } finally {
       setIsAdding(false)
     }
@@ -219,8 +230,11 @@ export const useEntryEditor = () => {
         locationData: changes,
       })
       closeEdit()
+      showToast('Changes saved')
     } catch {
-      window.alert('Failed to update location. Please try again.')
+      showToast('Your changes could not be saved. Please try again.', {
+        kind: 'error',
+      })
     } finally {
       setIsSaving(false)
     }
