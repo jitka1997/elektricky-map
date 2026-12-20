@@ -6,6 +6,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import InstallHint from '@/components/InstallHint'
 import PageWrapper from '@/components/PageWrapper'
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister'
+import Toasts from '@/components/Toasts'
 import { AuthProvider } from '@/lib/AuthContext'
 import { LocationProvider } from '@/lib/LocationContext'
 
@@ -72,6 +73,7 @@ export default function RootLayout({
       >
         <ServiceWorkerRegister />
         <InstallHint />
+        <Toasts />
         <AuthProvider>
           <LocationProvider>
             <PageWrapper>{children}</PageWrapper>

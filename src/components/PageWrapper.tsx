@@ -5,12 +5,14 @@ import React, { ReactNode } from 'react'
 import Container from '@/components/Container'
 import NavBar from '@/components/NavBar'
 import NotificationPrompt from '@/components/NotificationPrompt'
+import { useOnline } from '@/components/Toasts'
 import { useAuth } from '@/lib/AuthContext'
 
 const PageWrapper = ({ children }: { children: ReactNode }) => {
   const pathname = usePathname()
   const isLoginPage = pathname === '/login'
   const { user, authorized, loading, logout } = useAuth()
+  const online = useOnline()
 
   // Wait for auth (and, for a signed-in user, the allowlist check) to resolve
   // before rendering the app shell — otherwise it flashes before the gate.
@@ -54,6 +56,12 @@ const PageWrapper = ({ children }: { children: ReactNode }) => {
       )}
 
       <main className={`relative z-0 ${!isLoginPage ? 'mt-[60px]' : ''} grow`}>
+        {!online && (
+          <p className="bg-base-300 px-4 py-1 text-center text-xs">
+            Offline: you see what this phone has saved. What you add uploads
+            once you&apos;re back online.
+          </p>
+        )}
         <div className="flex flex-col gap-8 py-8">{children}</div>
       </main>
       {/* Signed-in users only: it needs to know who to save the device for. */}

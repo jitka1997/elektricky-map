@@ -16,45 +16,109 @@ const KEEP = [SHELL_CACHE, IMAGE_CACHE]
 // loads it as a whole page instead, so each one needs a saved copy.
 const PAGES = ['/', '/history', '/plans', '/stats', '/profile', '/login']
 
-// Saves every page and the scripts, styles and fonts it starts with, so a
-// page works offline without having been opened before. Runs when the worker
-// installs and each time the app opens online (ServiceWorkerRegister), at
-// most every 10 minutes, so pages from a new deploy replace old ones.
+// Open pages show what the worker is doing (see ServiceWorkerRegister).
+const report = async (message) => {
+  const clients = await self.clients.matchAll({ includeUncontrolled: true })
+  for (const client of clients) client.postMessage(message)
+}
+
+// In the shell cache: the version (see next.config.ts) whose pages and files
+// are all saved.
+const VERSION_KEY = '/version'
+
+// The scripts, styles and fonts a page starts with: in tags
+// (/_next/static/…) and in Next.js's inline data (static/chunks/…).
+const assetsOf = (html) => [
+  ...new Set(
+    [...html.matchAll(/(?:\/_next\/)?static\/(?:chunks|media)\/[\w.~-]+/g)].map(
+      ([match]) => '/_next/' + match.replace(/^\/_next\//, '')
+    )
+  ),
+]
+
+// Saves every page and the files it starts with, so a page works offline
+// without having been opened before. Runs when the worker installs, and each
+// time the app opens or comes back into view online (ServiceWorkerRegister),
+// at most once a minute. It first asks only for the live version, and
+// downloads when that isn't the saved one: after a deploy, and the first
+// time. Open pages hear how far a download is, and the live version at the
+// end, so one left open on an older version can offer the new one.
 let lastWarm = 0
+let lastDownload = 0
 const warm = async () => {
-  if (Date.now() - lastWarm < 10 * 60 * 1000) return
+  if (Date.now() - lastWarm < 60 * 1000) return
   lastWarm = Date.now()
   const cache = await caches.open(SHELL_CACHE)
-  await Promise.all(
-    PAGES.map(async (path) => {
+  let live = null
+  try {
+    const check = await fetch('/', { method: 'HEAD', cache: 'no-store' })
+    if (check.ok) live = check.headers.get('x-version')
+  } catch {
+    // Offline: keep the copies we have.
+    return
+  }
+  const saved = (await (await cache.match(VERSION_KEY))?.json())?.version
+  if (live && live === saved) return report({ version: live })
+  // No version in the answer (it should always be there): then the pages
+  // themselves are the only way to tell, so ask for them less often.
+  if (!live && Date.now() - lastDownload < 10 * 60 * 1000) return
+  lastDownload = Date.now()
+
+  const first = !(await cache.match('/'))
+  const pages = (
+    await Promise.all(
+      PAGES.map(async (path) => {
+        try {
+          const response = await fetch(path, { cache: 'no-cache' })
+          if (!response.ok) return null
+          const assets = assetsOf(await response.clone().text())
+          return { path, response, assets }
+        } catch {
+          return null
+        }
+      })
+    )
+  ).filter(Boolean)
+
+  // File names change with every build, so a saved one is current.
+  const missing = []
+  for (const url of new Set(pages.flatMap((page) => page.assets)))
+    if (!(await cache.match(url, { ignoreSearch: true }))) missing.push(url)
+  const label = first
+    ? 'Saving the app for offline use'
+    : 'Saving the new version for offline use'
+  const failed = new Set()
+  const queue = [...missing]
+  let done = 0
+  const download = async () => {
+    for (let url = queue.shift(); url; url = queue.shift()) {
       try {
-        const response = await fetch(path, { cache: 'no-cache' })
-        if (!response.ok) return
-        const html = await response.clone().text()
-        // In tags (/_next/static/…) and in Next.js's inline data
-        // (static/chunks/…).
-        const assets = new Set(
-          [
-            ...html.matchAll(
-              /(?:\/_next\/)?static\/(?:chunks|media)\/[\w.~-]+/g
-            ),
-          ].map(([match]) => '/_next/' + match.replace(/^\/_next\//, ''))
-        )
-        await Promise.all(
-          [...assets].map(async (url) => {
-            // File names change with every build, so a saved one is current.
-            if (await cache.match(url, { ignoreSearch: true })) return
-            const asset = await fetch(url)
-            if (asset.ok) await cache.put(url, asset)
-          })
-        )
-        // Only once its files are saved, so the page can really start.
-        await cache.put(path, response)
+        const asset = await fetch(url)
+        if (asset.ok) await cache.put(url, asset)
+        else failed.add(url)
       } catch {
-        // Offline or a failed download: keep the copies we have.
+        failed.add(url)
       }
-    })
-  )
+      if (++done % 5 === 0 && done < missing.length)
+        await report({ label, done, total: missing.length })
+    }
+  }
+  if (missing.length) {
+    await report({ label, done, total: missing.length })
+    await Promise.all(Array.from({ length: 6 }, download))
+  }
+
+  // A page only once its files are saved, so it can really start.
+  let complete = pages.length === PAGES.length
+  for (const { path, response, assets } of pages) {
+    if (assets.some((url) => failed.has(url))) complete = false
+    else await cache.put(path, response.clone())
+    // Another deploy went live meanwhile: the next run picks it up.
+    if (response.headers.get('x-version') !== live) complete = false
+  }
+  if (!live || !complete) return report({ done: 0, total: 0 })
+  await cache.put(VERSION_KEY, Response.json({ version: live }))
+  await report({ version: live, saved: first ? 'first' : 'update' })
 }
 
 self.addEventListener('install', (event) => {

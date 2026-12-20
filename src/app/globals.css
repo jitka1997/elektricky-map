@@ -72,6 +72,12 @@ input[type='search']::-webkit-search-cancel-button {
     transform: translateY(-12px) scale(0.97);
   }
 }
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
 @keyframes fade-in {
   from {
     opacity: 0;

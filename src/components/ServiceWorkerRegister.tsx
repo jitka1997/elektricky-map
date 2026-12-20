@@ -2,10 +2,41 @@
 
 import { useEffect } from 'react'
 
+import { hideToast, showToast } from '@/lib/toast'
+
+// What the worker tells open pages (see report in public/sw.js).
+type WorkerMessage = {
+  // A download under way.
+  label?: string
+  done?: number
+  total?: number
+  // The version that is live, once everything of it is saved; and whether
+  // this run saved the app for the first time or a new version of it.
+  version?: string
+  saved?: 'first' | 'update'
+}
+
+// Set by the first tap, key or scroll by hand, after which the page never
+// reloads by itself.
+const TOUCHES = ['pointerdown', 'keydown', 'wheel'] as const
+
+const RELOADED_FOR = 'reloadedForVersion'
+
+// Asks the worker to check for a new version and save it (see warm in sw.js).
+const askToWarm = async () => {
+  if (!navigator.onLine) return
+  const registration = await navigator.serviceWorker.ready
+  registration.active?.postMessage('warm')
+}
+
 // Registers the PWA service worker (public/sw.js) in production only. In
 // development the cache would serve stale JS (code changes only showing up on a
 // second reload), so there we remove any previously registered worker and its
 // caches instead.
+//
+// Also shows what the worker is doing: how far saving the app for offline use
+// is, and when a newer version than the one on screen is out. An untouched
+// page then shows it by itself; one in use offers it with a button.
 const ServiceWorkerRegister = () => {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
@@ -24,14 +55,63 @@ const ServiceWorkerRegister = () => {
         console.error('Service worker registration failed:', error)
       )
 
+    let touched = false
+    const touch = () => {
+      touched = true
+    }
+    const onMessage = ({ data }: MessageEvent<WorkerMessage | undefined>) => {
+      if (!data || typeof data !== 'object') return
+      if (!data.version) {
+        const { label = '', done = 0, total = 0 } = data
+        if (done < total)
+          showToast(`${label} ${Math.round((done / total) * 100)}%`, {
+            id: 'saving',
+            // In case the download stops halfway (the connection went).
+            ms: 20_000,
+          })
+        else hideToast('saving')
+        return
+      }
+      if (data.saved === 'first')
+        showToast('Električky now works without internet too', {
+          id: 'saving',
+        })
+      else hideToast('saving')
+      if (data.version === process.env.NEXT_PUBLIC_VERSION) return
+      // Once per version, so a page that somehow stays old can't keep
+      // reloading.
+      let reloaded = true
+      try {
+        reloaded = sessionStorage.getItem(RELOADED_FOR) === data.version
+        if (!touched && !reloaded)
+          sessionStorage.setItem(RELOADED_FOR, data.version)
+      } catch {
+        // Private mode etc.: offer the button instead.
+      }
+      if (!touched && !reloaded) return location.reload()
+      showToast('A new version of Električky is ready', {
+        id: 'new-version',
+        ms: null,
+        action: { label: 'Show it', run: () => location.reload() },
+      })
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') askToWarm()
+    }
+    for (const type of TOUCHES)
+      addEventListener(type, touch, { once: true, passive: true })
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    document.addEventListener('visibilitychange', onVisible)
+
     // Once the app has settled, have the worker save fresh copies of every
-    // page (see warm in sw.js), so they open offline later.
-    const timer = setTimeout(async () => {
-      if (!navigator.onLine) return
-      const registration = await navigator.serviceWorker.ready
-      registration.active?.postMessage('warm')
-    }, 5000)
-    return () => clearTimeout(timer)
+    // page, so they open offline later.
+    const timer = setTimeout(askToWarm, 5000)
+    return () => {
+      clearTimeout(timer)
+      for (const type of TOUCHES) removeEventListener(type, touch)
+      navigator.serviceWorker.removeEventListener('message', onMessage)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   return null
