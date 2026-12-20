@@ -72,6 +72,13 @@ input[type='search']::-webkit-search-cancel-button {
     transform: translateY(-12px) scale(0.97);
   }
 }
+/* The next step of the log form unrolling under the one just answered. */
+@keyframes unroll {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
 @keyframes toast-in {
   from {
     opacity: 0;

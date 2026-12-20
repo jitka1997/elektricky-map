@@ -146,6 +146,7 @@ const PlansPage = () => {
                             mode={entry.travelMode}
                             className="mr-1"
                           />
+                          {entry.spotName && `${entry.spotName} · `}
                           {entry.city}, {entry.country}
                         </h2>
                         <p className="text-sm">

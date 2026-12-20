@@ -124,6 +124,8 @@ type BaseMarker = {
   exact: boolean
   city: string
   country: string
+  // Where in the city, if they named it.
+  spotName?: string
   createdAt: Date
 }
 
@@ -179,6 +181,7 @@ const UserMarkers = ({
       exact: !past && !!loc.spot,
       city: loc.city,
       country: loc.country,
+      spotName: loc.spotName,
       createdAt:
         loc.createdAt instanceof Date ? loc.createdAt : loc.createdAt.toDate(),
     })
@@ -242,6 +245,7 @@ const UserMarkers = ({
           <Popup>
             <div className="flex flex-col items-center">
               <div className="font-semibold">{nameLabel(m)}</div>
+              {m.spotName && <div className="font-semibold">{m.spotName}</div>}
               <div>
                 {m.city}, {m.country}
               </div>
@@ -654,6 +658,8 @@ type Change = {
   userId: string
   who: string
   city: string
+  // Where in the city, if they named it.
+  spotName?: string
   mode?: TravelMode
   lat: number
   lng: number
@@ -737,7 +743,10 @@ const TimeBar = ({
           {change ? (
             <>
               {' · '}
-              {change.who} arrived in {change.city}{' '}
+              {change.who} arrived{' '}
+              {change.spotName
+                ? `at ${change.spotName}, ${change.city}`
+                : `in ${change.city}`}{' '}
               <TravelModeIcon mode={change.mode} />
             </>
           ) : (
@@ -861,6 +870,7 @@ const Map = () => {
                 ? 'You'
                 : shortName(u.userName, u.customName) || 'Anonymous',
             city: l.city.trim(),
+            spotName: l.spotName,
             mode: l.travelMode,
             lat: l.latitude,
             lng: l.longitude,

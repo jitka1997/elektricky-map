@@ -181,7 +181,17 @@ const HistoryView = () => {
                                   mode={location.travelMode}
                                   className="mr-1"
                                 />
-                                {location.city}, {location.country}
+                                {location.spotName ? (
+                                  <>
+                                    {location.spotName}
+                                    <span className="font-normal opacity-70">
+                                      {' '}
+                                      · {location.city}, {location.country}
+                                    </span>
+                                  </>
+                                ) : (
+                                  `${location.city}, ${location.country}`
+                                )}
                               </h3>
                               <div className="flex items-center text-sm opacity-70">
                                 {formattedDate} • {formattedTime}

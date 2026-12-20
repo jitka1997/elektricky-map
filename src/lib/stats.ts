@@ -2,8 +2,10 @@ import { toDate } from '@/lib/dates'
 import type { LocationEntry } from '@/lib/firebase'
 import { shortName } from '@/lib/names'
 import { placeKeyFor } from '@/lib/places'
+import { cleanSpotName, sameSpotName } from '@/lib/spot'
 import { DEFAULT_TRAVEL_MODE, TravelMode } from '@/lib/travel'
 import type { LocationData } from '@/lib/types'
+import { normalizeName } from '@/lib/utils'
 
 export const DAY = 86_400_000
 const EARTH_KM = 40_075
@@ -17,8 +19,14 @@ export type Place = {
   lng: number
 }
 
-/** A logged location, as a point in time. */
-export type Entry = { place: Place; time: number; mode: TravelMode }
+/** A logged location, as a point in time (`spot`: where in the city, if it
+ * was named). */
+export type Entry = {
+  place: Place
+  time: number
+  mode: TravelMode
+  spot?: string
+}
 
 /** Time spent in one place: from an entry until the next one (or now). */
 export type Stay = { place: Place; start: number; end: number }
@@ -68,6 +76,7 @@ export const toEntries = (
       place: placeOf(l, keyOf),
       time: toDate(l.createdAt).getTime(),
       mode: l.travelMode ?? DEFAULT_TRAVEL_MODE,
+      spot: cleanSpotName(l.spotName) || undefined,
     }))
     .filter((e) => e.time <= now)
     .sort((a, b) => a.time - b.time)
@@ -201,6 +210,27 @@ export const personStats = (
     }
   })
 
+  // How often they went to each named spot (logging the spot you're already
+  // at doesn't count again). Each is listed like a place: the spot's name,
+  // with its city where a place has its country.
+  const spots = new Map<string, PlaceTotal>()
+  entries.forEach((e, i) => {
+    if (!e.spot || e.time < from || e.time > to) return
+    const prev = entries[i - 1]
+    if (prev?.place.key === e.place.key && sameSpotName(prev.spot, e.spot))
+      return
+    addTo(
+      spots,
+      {
+        ...e.place,
+        key: `${e.place.key}|${normalizeName(e.spot)}`,
+        city: e.spot,
+        country: e.place.city,
+      },
+      1
+    )
+  })
+
   const places = time.map((t) => t.place)
   const countries = new Set(places.map((p) => p.country.toLowerCase()))
   const km = legs.reduce((n, l) => n + l.km, 0)
@@ -293,6 +323,7 @@ export const personStats = (
     home,
     time,
     visits: sortedTotals(visits),
+    spots: sortedTotals(spots),
     legs,
     placeCount: places.length,
     countryCount: countries.size,

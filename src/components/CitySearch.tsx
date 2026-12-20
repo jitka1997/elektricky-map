@@ -11,7 +11,9 @@ import React, {
 import { useAuth } from '@/lib/AuthContext'
 import {
   favoritePlaces,
+  type KnownPlace,
   knownPlaces,
+  knownSpots,
   searchKnownPlaces,
 } from '@/lib/knownPlaces'
 import { useLocations } from '@/lib/LocationContext'
@@ -35,6 +37,12 @@ interface Props {
   // `here` is your GPS reading, when the city came from "Use my current
   // location" (for showing your exact spot).
   onSelect: (city: CityOption | null, here?: Here) => void
+  // More quick picks, shown above "Favourite places" while nothing is picked
+  // or typed (the main form's spots in the city you're in).
+  quickPicks?: React.ReactNode
+  // Given by a form that has a spot to fill in: then your named spots can
+  // be favourite places too, and picking one gives the city and the spot.
+  onSelectSpot?: (city: CityOption, spotName: string) => void
 }
 
 // Maps a GeolocationPositionError code to an actionable message.
@@ -45,9 +53,14 @@ const GEO_ERROR_MESSAGES: Record<number, string> = {
 }
 
 // How many of your most-visited places show as quick picks.
-const FAVORITES = 5
+const FAVORITES = 3
 
-const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
+const CitySearch: React.FC<Props> = ({
+  value,
+  onSelect,
+  quickPicks,
+  onSelectSpot,
+}) => {
   const [query, setQuery] = useState<string>(value ? formatCity(value) : '')
   // Search results and the text they were found for. They only show while
   // that's still what's typed, so nothing needs resetting when it changes.
@@ -118,7 +131,10 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
   // and everyone's as what typing finds while offline.
   const known = knownPlaces(locationData, user?.uid, now)
   const favorites = favoritePlaces(
-    known.filter((k) => !samePlace(k.place, lastHere)),
+    [
+      ...known,
+      ...(onSelectSpot ? knownSpots(locationData, user?.uid, now) : []),
+    ].filter((k) => !samePlace(k.place, lastHere)),
     FAVORITES
   )
   const searchKnown = useEffectEvent((text: string) =>
@@ -185,6 +201,23 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
       locationData.flatMap((u) => u.locations)
     )
     onSelect(saved, here)
+    setQuery(formatCity(saved))
+    closeSuggestions()
+  }
+
+  // A favourite that's a named spot: its city, with the spot filled in.
+  const pickFavorite = (favorite: KnownPlace) => {
+    setError(null)
+    setLocated(null)
+    if (!favorite.spotName || !onSelectSpot) {
+      pickSuggestion(favorite.place)
+      return
+    }
+    const saved = resolvePlace(
+      favorite.place,
+      locationData.flatMap((u) => u.locations)
+    )
+    onSelectSpot(saved, favorite.spotName)
     setQuery(formatCity(saved))
     closeSuggestions()
   }
@@ -471,23 +504,24 @@ const CitySearch: React.FC<Props> = ({ value, onSelect }) => {
           City search is slow right now. Still looking...
         </div>
       )}
+      {!value && !q && !isLocating && quickPicks}
       {favorites.length > 0 && !value && !q && !isLocating && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-sm">
-          <span className="opacity-70">Your places:</span>
-          {favorites.map(({ place }) => (
+          <span className="opacity-70">Favourite places:</span>
+          {favorites.map((favorite) => (
             <button
-              key={place.placeId ?? formatCity(place)}
+              key={`${favorite.place.placeId ?? formatCity(favorite.place)} ${favorite.spotName ?? ''}`}
               type="button"
               // Keeps the box from losing focus (and clearing) mid-tap.
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setError(null)
-                setLocated(null)
-                pickSuggestion(place)
-              }}
+              onClick={() => pickFavorite(favorite)}
               className="btn btn-outline btn-xs font-normal"
             >
-              {place.city}
+              {favorite.spotName ?? favorite.place.city}
+              {/* A spot says which city it's in. */}
+              {favorite.spotName && (
+                <span className="opacity-60">{favorite.place.city}</span>
+              )}
             </button>
           ))}
         </div>

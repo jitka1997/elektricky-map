@@ -28,6 +28,7 @@ type Props = {
 }
 
 const TOP_PLACES = 8
+const TOP_SPOTS = 8
 
 const MeStats = ({
   stats: st,
@@ -81,7 +82,7 @@ const MeStats = ({
           value={String(st.entryCount)}
           detail={
             st.lastEntry
-              ? `Last: ${st.lastEntry.place.city}, ${daysAgo(st.lastEntry.time, now)}`
+              ? `Last: ${st.lastEntry.spot ?? st.lastEntry.place.city}, ${daysAgo(st.lastEntry.time, now)}`
               : ''
           }
         />
@@ -158,6 +159,32 @@ const MeStats = ({
           </div>
         </section>
       </div>
+
+      {/* Only for someone who names spots: the everyday places in a city. */}
+      {st.spots.length > 0 && (
+        <section className="card bg-base-200 min-w-0 shadow-md">
+          <div className="card-body gap-4">
+            <div>
+              <h2 className="card-title">
+                {name ? `${name}'s spots` : 'Your spots'}
+              </h2>
+              <p className="text-sm opacity-70">
+                The named places inside a city, by how often{' '}
+                {name ? `${name} went` : 'you went'} there.
+              </p>
+            </div>
+            <PlaceBars
+              items={st.spots.slice(0, TOP_SPOTS)}
+              format={(v) => plural(v, 'time')}
+            />
+            {st.spots.length > TOP_SPOTS && (
+              <p className="text-xs opacity-70">
+                and {plural(st.spots.length - TOP_SPOTS, 'more spot')}
+              </p>
+            )}
+          </div>
+        </section>
+      )}
 
       <section className="card bg-base-200 shadow-md">
         <div className="card-body gap-2">

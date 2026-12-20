@@ -115,6 +115,9 @@ export type LocationEntry = {
   // Where exactly you were, if you chose to show it (rounded to about 10 m;
   // see spot.ts). Only the map pin uses it; everything else goes by the city.
   spot?: Spot
+  // Where in the city you were, if you named it ("NFTS", "Home"; see
+  // spot.ts). The forms only save a name together with an exact spot.
+  spotName?: string
 }
 
 type WriteUserToFirestoreType = {
@@ -197,6 +200,8 @@ type UpdateLocationInFirestoreType = {
     countryCode?: string
     // null removes the exact spot.
     spot?: Spot | null
+    // null removes the spot's name.
+    spotName?: string | null
   }
 }
 
@@ -207,11 +212,14 @@ const updateLocationInFirestore = async ({
 }: UpdateLocationInFirestoreType) => {
   try {
     const locationRef = doc(db, 'users', userId, 'locations', locationId)
-    const { spot, ...fields } = locationData
+    const { spot, spotName, ...fields } = locationData
     await settle(
       updateDoc(locationRef, {
         ...fields,
         ...(spot !== undefined && { spot: spot ?? deleteField() }),
+        ...(spotName !== undefined && {
+          spotName: spotName || deleteField(),
+        }),
       })
     )
     console.log(`Location ${locationId} for user ${userId} updated`)
@@ -270,6 +278,7 @@ const toLocationEntry = (snap: QueryDocumentSnapshot): LocationEntry => {
     placeId: data.placeId,
     countryCode: data.countryCode,
     spot: data.spot,
+    spotName: data.spotName,
   }
 }
 

@@ -4,6 +4,8 @@ import { useState } from 'react'
 
 import CitySearch from '@/components/CitySearch'
 import RepeatConfirm from '@/components/RepeatConfirm'
+import SpotPicker from '@/components/SpotPicker'
+import SpotPin from '@/components/SpotPin'
 import TravelModePicker from '@/components/TravelModePicker'
 import { useAuth } from '@/lib/AuthContext'
 import { toDate, toDateTimeLocal } from '@/lib/dates'
@@ -17,6 +19,13 @@ import { useLocations } from '@/lib/LocationContext'
 import { repeatAt, repeatNote, sameCity } from '@/lib/locations'
 import { placeFields } from '@/lib/places'
 import { notifyNewEntry } from '@/lib/push'
+import {
+  cleanSpotName,
+  pinOfSpot,
+  sameSpotName,
+  type Spot,
+  spotsIn,
+} from '@/lib/spot'
 import { showToast } from '@/lib/toast'
 import { DEFAULT_TRAVEL_MODE, TravelMode } from '@/lib/travel'
 import { CityOption, kmBetween, NEARBY_RADIUS_KM } from '@/lib/utils'
@@ -42,8 +51,12 @@ export const useEntryEditor = () => {
   const [editCity, setEditCity] = useState<CityOption | null>(null)
   const [editMode, setEditMode] = useState<TravelMode>(DEFAULT_TRAVEL_MODE)
   const [editDateTime, setEditDateTime] = useState('')
-  // Whether the entry's exact spot stays (it can be removed when editing).
+  // The spot's name, as typed ("Where in Beaconsfield?").
+  const [editSpotName, setEditSpotName] = useState('')
+  // Whether the entry's exact spot stays (it can be removed when editing),
+  // and a new one chosen on the map (see SpotPin).
   const [editKeepSpot, setEditKeepSpot] = useState(true)
+  const [editPin, setEditPin] = useState<Spot | null>(null)
   const [isSaving, setIsSaving] = useState(false)
   // Manual add-entry modal: whether it's open, the picked city, the chosen
   // date/time (datetime-local string), and whether the save is in flight.
@@ -51,11 +64,20 @@ export const useEntryEditor = () => {
   const [addCity, setAddCity] = useState<CityOption | null>(null)
   const [addDateTime, setAddDateTime] = useState('')
   const [addMode, setAddMode] = useState<TravelMode>(DEFAULT_TRAVEL_MODE)
+  const [addSpotName, setAddSpotName] = useState('')
+  // The exact spot chosen on the map, if any.
+  const [addPin, setAddPin] = useState<Spot | null>(null)
   const [isAdding, setIsAdding] = useState(false)
   // The "Log Prague again?" pop-up, for the add or the edit window.
   const [confirmRepeat, setConfirmRepeat] = useState<'add' | 'edit' | null>(
     null
   )
+
+  // The spots' names as they'd be saved, and whether the edit changes it.
+  const addName = cleanSpotName(addSpotName)
+  const editName = cleanSpotName(editSpotName)
+  const editNameChanged =
+    !!editingLocation && editName !== cleanSpotName(editingLocation.spotName)
 
   const confirmDelete = async () => {
     if (!pendingDelete) return
@@ -81,6 +103,8 @@ export const useEntryEditor = () => {
     setAddCity(null)
     setAddDateTime(toDateTimeLocal(when))
     setAddMode(DEFAULT_TRAVEL_MODE)
+    setAddSpotName('')
+    setAddPin(null)
     setAddOpen(true)
   }
 
@@ -90,12 +114,17 @@ export const useEntryEditor = () => {
     setAddDateTime('')
   }
 
-  const saveAdd = async () => {
+  // `spot`: the entry's exact spot, if any (chosen on the map, or where its
+  // named spot was pinned before).
+  const saveAdd = async (spot: Spot | null) => {
     if (!addCity || !addDateTime) return
     const when = new Date(addDateTime)
     if (isNaN(when.getTime())) return
 
     setIsAdding(true)
+    const spotName = cleanSpotName(addSpotName)
+    // A spot with a name needs a pin (the Add button waits for it).
+    if (spotName && !spot) return
     const base = {
       userId: userId,
       city: addCity.city,
@@ -104,6 +133,8 @@ export const useEntryEditor = () => {
       longitude: addCity.longitude,
       travelMode: addMode,
       ...placeFields(addCity),
+      ...(spotName && { spotName }),
+      ...(spot && { spot }),
     }
     try {
       // Firestore converts a JS Date to a Timestamp on write.
@@ -117,7 +148,7 @@ export const useEntryEditor = () => {
       showToast(
         when.getTime() > Date.now()
           ? `Plan for ${base.city} added`
-          : `${base.city} added`
+          : `${spotName || base.city} added`
       )
     } catch {
       showToast('That could not be added. Please try again.', {
@@ -140,7 +171,9 @@ export const useEntryEditor = () => {
     })
     setEditMode(location.travelMode ?? DEFAULT_TRAVEL_MODE)
     setEditDateTime(toDateTimeLocal(toDate(location.createdAt)))
+    setEditSpotName(location.spotName ?? '')
     setEditKeepSpot(true)
+    setEditPin(null)
   }
 
   const closeEdit = () => {
@@ -177,38 +210,73 @@ export const useEntryEditor = () => {
       editCity.latitude,
       editCity.longitude
     ) <= NEARBY_RADIUS_KM
-  const editSpotRemoved = !!editSpot && !(editKeepSpot && editSpotFits)
+  // A spot with a name always has a pin, so its pin can't be switched off:
+  // it's the one chosen on the map now, else the entry's own, else where
+  // that named spot was pinned in other entries. Without any, one has to be
+  // chosen before saving (`editNeedsPin`).
+  const editSpotRemoved =
+    !!editSpot && !(editSpotFits && (editKeepSpot || !!editName))
+  const editSavedPin =
+    editingLocation && editCity && !editPin && (!editSpot || editSpotRemoved)
+      ? pinOfSpot(
+          myLocations.filter((l) => l.id !== editingLocation.id),
+          editCity,
+          editName
+        )
+      : undefined
+  const editNewPin = editPin ?? editSavedPin ?? null
+  const editNeedsPin =
+    !!editName && !editNewPin && (!editSpot || editSpotRemoved)
 
-  // Whether the picked city, travel mode, time or exact spot differs from the
-  // original.
+  // The same for the add window.
+  const addSavedPin = addCity
+    ? pinOfSpot(myLocations, addCity, addName)
+    : undefined
+  const addFinalPin = addPin ?? addSavedPin ?? null
+  const addNeedsPin = !!addName && !addFinalPin
+
+  // Whether the picked city, spot name, travel mode, time or exact spot
+  // differs from the original.
   const editChanged = !!(
     editCity &&
     editingLocation &&
     (editCity.city !== editingLocation.city ||
       editCity.country !== editingLocation.country ||
       editMode !== (editingLocation.travelMode ?? DEFAULT_TRAVEL_MODE) ||
+      editNameChanged ||
       editTimeChanged ||
+      editNewPin ||
       editSpotRemoved)
   )
 
-  // A warning (and a question before saving) when the picked city matches the
-  // entry right before or after the (possibly new) time. Not when only the
-  // travel mode or spot changes: then any repeat was there already.
+  // A warning (and a question before saving) when the picked city and spot
+  // match the entry right before or after the (possibly new) time. Not when
+  // only the travel mode or exact spot changes: then any repeat was there
+  // already.
   const editRepeat =
-    editingLocation && (editTimeChanged || !sameCity(editCity, editingLocation))
-      ? repeatAt(myLocations, editCity, editTime, editingLocation.id)
+    editingLocation &&
+    (editTimeChanged ||
+      !sameCity(editCity, editingLocation) ||
+      !sameSpotName(editName, editingLocation.spotName))
+      ? repeatAt(myLocations, editCity, editTime, editingLocation.id, editName)
       : null
-  const editWarning =
-    editRepeat && editCity ? repeatNote(editCity.city, editRepeat) : null
+  const editLabel = editName || editCity?.city || ''
+  const editWarning = editRepeat
+    ? repeatNote(editLabel, editRepeat, !!editName)
+    : null
 
   // The same for the add window.
   const addRepeat = repeatAt(
     myLocations,
     addCity,
-    addDateTime ? new Date(addDateTime).getTime() : NaN
+    addDateTime ? new Date(addDateTime).getTime() : NaN,
+    undefined,
+    addName
   )
-  const addWarning =
-    addRepeat && addCity ? repeatNote(addCity.city, addRepeat) : null
+  const addLabel = addName || addCity?.city || ''
+  const addWarning = addRepeat
+    ? repeatNote(addLabel, addRepeat, !!addName)
+    : null
 
   const saveEdit = async () => {
     if (!editingLocation?.id || !editCity || !editChanged) return
@@ -220,8 +288,11 @@ export const useEntryEditor = () => {
       longitude: editCity.longitude,
       travelMode: editMode,
       ...placeFields(editCity),
+      ...(editNameChanged && { spotName: editName || null }),
       ...(editTimeChanged ? { createdAt: new Date(editDateTime) } : {}),
-      ...(editSpotRemoved && { spot: null }),
+      ...(editNewPin
+        ? { spot: editNewPin }
+        : editSpotRemoved && { spot: null }),
     }
     try {
       await updateLocationInFirestore({
@@ -283,19 +354,27 @@ export const useEntryEditor = () => {
               <CitySearch
                 key={editingLocation.id}
                 value={editCity}
-                onSelect={setEditCity}
+                onSelect={(city) => {
+                  setEditCity(city)
+                  // A spot chosen on the map belongs to the city it was
+                  // chosen in.
+                  setEditPin(null)
+                }}
+                onSelectSpot={(city, spot) => {
+                  setEditCity(city)
+                  setEditSpotName(spot)
+                  setEditPin(null)
+                }}
               />
-              <label className="form-control w-full">
-                <span className="label-text mb-1 text-sm">Date &amp; time</span>
-                <input
-                  type="datetime-local"
-                  value={editDateTime}
-                  onChange={(e) => setEditDateTime(e.target.value)}
-                  className="input input-bordered text-base-content w-full"
+              {editCity && (
+                <SpotPicker
+                  key={`spot-${editingLocation.id}`}
+                  value={editSpotName}
+                  onChange={setEditSpotName}
+                  spots={spotsIn(myLocations, editCity)}
                 />
-              </label>
-              <TravelModePicker value={editMode} onChange={setEditMode} />
-              {editingLocation.spot && (
+              )}
+              {editingLocation.spot && !editPin && !editName && (
                 <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
@@ -315,6 +394,34 @@ export const useEntryEditor = () => {
                   </span>
                 </label>
               )}
+              {editCity && (
+                <SpotPin
+                  city={editCity}
+                  pin={editPin}
+                  onChange={setEditPin}
+                  start={editSavedPin ?? (editSpotFits ? editSpot : null)}
+                  hasPin={!!editNewPin || (!!editSpot && !editSpotRemoved)}
+                  status={
+                    !editName || editNeedsPin
+                      ? undefined
+                      : editSavedPin
+                        ? `📍 ${editName} is pinned where you put it before`
+                        : `📍 ${editName} has its pin`
+                  }
+                  name={editName}
+                  required={editNeedsPin}
+                />
+              )}
+              <label className="form-control w-full">
+                <span className="label-text mb-1 text-sm">Date &amp; time</span>
+                <input
+                  type="datetime-local"
+                  value={editDateTime}
+                  onChange={(e) => setEditDateTime(e.target.value)}
+                  className="input input-bordered text-base-content w-full"
+                />
+              </label>
+              <TravelModePicker value={editMode} onChange={setEditMode} />
             </div>
           )}
           {editWarning && (
@@ -337,7 +444,7 @@ export const useEntryEditor = () => {
               onClick={() =>
                 editWarning ? setConfirmRepeat('edit') : saveEdit()
               }
-              disabled={isSaving || !editChanged}
+              disabled={isSaving || !editChanged || editNeedsPin}
             >
               {isSaving ? 'Saving...' : 'Save'}
             </button>
@@ -357,7 +464,43 @@ export const useEntryEditor = () => {
           <h3 className="mb-4 text-lg font-bold">Add location</h3>
           {addOpen && (
             <div className="flex flex-col gap-3">
-              <CitySearch value={addCity} onSelect={setAddCity} />
+              <CitySearch
+                value={addCity}
+                onSelect={(city) => {
+                  setAddCity(city)
+                  // A spot belongs to its city.
+                  setAddSpotName('')
+                  setAddPin(null)
+                }}
+                onSelectSpot={(city, spot) => {
+                  setAddCity(city)
+                  setAddSpotName(spot)
+                  setAddPin(null)
+                }}
+              />
+              {addCity && (
+                <SpotPicker
+                  value={addSpotName}
+                  onChange={setAddSpotName}
+                  spots={spotsIn(myLocations, addCity)}
+                />
+              )}
+              {addCity && (
+                <SpotPin
+                  city={addCity}
+                  pin={addPin}
+                  onChange={setAddPin}
+                  start={addSavedPin}
+                  hasPin={!!addSavedPin}
+                  status={
+                    addName && addSavedPin
+                      ? `📍 ${addName} is pinned where you put it before`
+                      : undefined
+                  }
+                  name={addName}
+                  required={addNeedsPin}
+                />
+              )}
               <label className="form-control w-full">
                 <span className="label-text mb-1 text-sm">Date &amp; time</span>
                 <input
@@ -387,8 +530,10 @@ export const useEntryEditor = () => {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => (addWarning ? setConfirmRepeat('add') : saveAdd())}
-              disabled={isAdding || !addCity || !addDateTime}
+              onClick={() =>
+                addWarning ? setConfirmRepeat('add') : saveAdd(addFinalPin)
+              }
+              disabled={isAdding || !addCity || !addDateTime || addNeedsPin}
             >
               {isAdding ? 'Adding...' : 'Add'}
             </button>
@@ -403,7 +548,7 @@ export const useEntryEditor = () => {
       </div>
 
       <RepeatConfirm
-        city={(confirmRepeat === 'edit' ? editCity : addCity)?.city ?? null}
+        city={(confirmRepeat === 'edit' ? editLabel : addLabel) || null}
         note={
           confirmRepeat === 'edit'
             ? editWarning
@@ -416,7 +561,7 @@ export const useEntryEditor = () => {
         onConfirm={() => {
           setConfirmRepeat(null)
           if (confirmRepeat === 'edit') saveEdit()
-          else saveAdd()
+          else saveAdd(addFinalPin)
         }}
       />
     </>

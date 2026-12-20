@@ -3,6 +3,7 @@
 // under the search box, and all of them as what typing finds while offline.
 import { toDate } from '@/lib/dates'
 import { placeKeyFor } from '@/lib/places'
+import { cleanSpotName } from '@/lib/spot'
 import type { LocationData } from '@/lib/types'
 import { type CityOption, normalizeName } from '@/lib/utils'
 
@@ -11,6 +12,8 @@ export type KnownPlace = {
   // How often you arrived there yourself (up to now), and when last.
   visits: number
   lastVisit: number
+  // For one of your named spots in that place (see knownSpots): its name.
+  spotName?: string
 }
 
 /** Every place anyone has logged, once each. */
@@ -56,6 +59,54 @@ export const knownPlaces = (
     }
   }
   return [...places.values()]
+}
+
+/**
+ * Your own named spots (see spot.ts), each with the place it's in and how
+ * often you went there. They can be favourites next to the cities.
+ */
+export const knownSpots = (
+  locationData: LocationData[],
+  myId: string | undefined,
+  now: number
+): KnownPlace[] => {
+  const keyOf = placeKeyFor(locationData.flatMap((u) => u.locations ?? []))
+  const mine = locationData.find((u) => u.userId === myId)?.locations ?? []
+  const oldestFirst = mine
+    .map((l) => ({ l, time: toDate(l.createdAt).getTime() }))
+    .filter(({ time }) => time <= now)
+    .sort((a, b) => a.time - b.time)
+  const spots = new Map<string, KnownPlace>()
+  let previousKey: string | undefined
+  for (const { l, time } of oldestFirst) {
+    const name = cleanSpotName(l.spotName)
+    const key = `${keyOf(l)}|${normalizeName(name)}`
+    if (name) {
+      const item = spots.get(key) ?? {
+        visits: 0,
+        lastVisit: 0,
+        spotName: name,
+        place: {
+          city: l.city.trim(),
+          country: l.country.trim(),
+          latitude: l.latitude,
+          longitude: l.longitude,
+          placeId: l.placeId,
+          countryCode: l.countryCode,
+        },
+      }
+      // Logging the spot you're already at isn't another visit.
+      if (key !== previousKey) {
+        item.visits++
+        item.lastVisit = time
+        // The latest spelling.
+        item.spotName = name
+      }
+      spots.set(key, item)
+    }
+    previousKey = key
+  }
+  return [...spots.values()]
 }
 
 /** Your own places, most visited first (the latest visit breaks a tie). */
