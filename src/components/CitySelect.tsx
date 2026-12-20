@@ -149,15 +149,12 @@ const LocationSelect: React.FC = () => {
   const repeat = movesPin
     ? null
     : repeatAt(myLocations, selectedCity, logTime, undefined, name)
-  // Going to another spot in the city you're in: how you travelled isn't
-  // asked (no trip between cities is counted for it). Logging the very same
-  // place again still asks, since that's how a travel mode gets corrected.
-  const staysInCity = sameCity(selectedCity, neighbors?.older) && !repeat
   // The steps of the form. "Where" is answered once a city is picked and a
   // spot that's being added has its name and pin; "how" once a travel mode
-  // is tapped (or isn't asked).
+  // is tapped.
   const whereDone = !!selectedCity && !needsPin && !(namingSpot && !name)
-  const howDone = staysInCity || travelMode !== null
+  // ("How" isn't asked when only your pin moves: nothing new is logged.)
+  const howDone = movesPin || travelMode !== null
   // "When" stays once its time is being changed, even if the new time brings
   // "how" back (another city came before it); the button then waits for it.
   const showWhen = whereDone && (howDone || customTime)
@@ -385,7 +382,7 @@ const LocationSelect: React.FC = () => {
               )}
             </>
           )}
-          {whereDone && !staysInCity && (
+          {whereDone && !movesPin && (
             <div className={UNROLL}>
               <TravelModePicker value={travelMode} onChange={setTravelMode} />
             </div>
