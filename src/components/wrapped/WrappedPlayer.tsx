@@ -231,11 +231,13 @@ const WrappedPlayer = ({
     document.documentElement.style.overflow = 'hidden'
 
     resize()
-    // On the cover, a word about the music: a phone on silent plays none,
-    // and the page can't tell. Gone once the music is switched off here.
+    // On the cover, a word about the music, which starts with the next slide:
+    // a phone on silent plays none, and the page can't tell. Gone once the
+    // music is switched off here.
     const tip = document.createElement('p')
     tip.className = 'wr-tip wr-rise'
-    tip.textContent = 'If you hear nothing, take your phone off silent.'
+    tip.textContent =
+      "If you don't hear anything on the next slide, take your phone off silent."
     slides[0]?.append(tip)
 
     sound()
