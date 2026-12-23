@@ -89,6 +89,22 @@
   transform: rotate(-45deg);
 }
 
+/* The word about sound on the cover, above "Tap to start" */
+.wr-tip {
+  position: absolute;
+  left: 28px;
+  bottom: 72px;
+  max-width: 230px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--wr-muted);
+  animation-delay: 1.2s;
+}
+.wr-muted .wr-tip {
+  display: none;
+}
+
 /* The slides' entrance animations */
 @keyframes wr-rise {
   from {

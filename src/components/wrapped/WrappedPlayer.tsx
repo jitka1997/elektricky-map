@@ -231,6 +231,14 @@ const WrappedPlayer = ({
     document.documentElement.style.overflow = 'hidden'
 
     resize()
+    // On the cover, a word about the music: a phone on silent plays none,
+    // and the page can't tell. Gone once the music is switched off here.
+    const tip = document.createElement('p')
+    tip.className = 'wr-tip wr-rise'
+    tip.textContent =
+      'Sound on! If you hear nothing, take your phone off silent.'
+    slides[0]?.append(tip)
+
     sound()
     show(0)
     fitEl.focus({ preventScroll: true })
@@ -254,6 +262,7 @@ const WrappedPlayer = ({
       document.documentElement.style.overflow = scroll
       stageEl.classList.remove('wr-held', 'wr-paused', 'wr-muted')
       music.stop()
+      tip.remove()
     }
   }, [story])
 
