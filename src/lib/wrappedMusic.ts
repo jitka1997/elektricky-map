@@ -3,12 +3,12 @@
 // short bright chords, a bass that bounces with them, claps, a shaker and a
 // little sleigh bell. Thirty-two bars in four parts of eight:
 //
-//   hook   the tune, bare the first time round, then the bass comes in
-//   verse  a calmer tune lower down, with the full beat
+//   hook   the tune, bare for two bars the first time, then bass and beat
+//   verse  a calmer tune lower down, a kick on every beat and claps
 //   lift   other chords, the tune climbs, sleigh bell and a glockenspiel
 //   hook   the tune again with everything, the glockenspiel on top
 
-const BPM = 104
+const BPM = 116
 const BEAT = 60 / BPM
 const BAR = 4 * BEAT
 export const BARS = 32
@@ -235,7 +235,7 @@ const stab = (
 ) => {
   const close = ctx.createBiquadFilter()
   close.type = 'lowpass'
-  close.frequency.setValueAtTime(3400, at)
+  close.frequency.setValueAtTime(4200, at)
   close.frequency.exponentialRampToValueAtTime(1300, at + 0.22)
   const level = ctx.createGain()
   level.gain.setValueAtTime(0.0001, at)
@@ -392,8 +392,8 @@ export const scheduleBar = (
 ) => {
   const part = Math.floor(bar / 8) // 0 hook, 1 verse, 2 lift, 3 hook again
   const chord = CHORDS[bar]
-  // The first four bars ever: tune and chords only.
-  const bare = round === 0 && bar < 4
+  // The first two bars ever: tune and chords only.
+  const bare = round === 0 && bar < 2
   // The rest of the first hook: lighter than what follows.
   const light = part === 0
   // The last bar of the verse and of the loop: a run into what comes next.
@@ -403,14 +403,13 @@ export const scheduleBar = (
   for (const n of BOUNCE) {
     stab(ctx, bus, chord.notes, when(at, n), (n ? 0.8 : 1) * touch(bar, n))
   }
+  // From the lift on, one more just before the next bar, to push it along.
+  if (part >= 2) stab(ctx, bus, chord.notes, when(at, 7), 0.6)
 
   if (!bare) {
-    if (light && round === 0) bass(ctx, bus, chord.bass, at, BEAT * 3, 0.8)
-    else {
-      bass(ctx, bus, chord.bass, at, BEAT * 1.3, 1)
-      bass(ctx, bus, chord.bass + 12, when(at, 3), BEAT * 0.8, 0.7)
-      bass(ctx, bus, chord.bass + 7, when(at, 6), BEAT * 0.9, 0.8)
-    }
+    bass(ctx, bus, chord.bass, at, BEAT * 1.3, 1)
+    bass(ctx, bus, chord.bass + 12, when(at, 3), BEAT * 0.8, 0.7)
+    bass(ctx, bus, chord.bass + 7, when(at, 6), BEAT * 0.9, 0.8)
   }
 
   TUNE[bar].forEach((midi, n) => {
@@ -434,17 +433,25 @@ export const scheduleBar = (
   }
 
   if (!bare) {
-    kick(ctx, bus, at, light ? 0.75 : 1)
-    kick(ctx, bus, when(at, 4), light ? 0.75 : 1)
-    if (!light) {
+    if (light) {
+      // The first hook: a kick on one and three, one clap on four.
+      kick(ctx, bus, at, 0.8)
+      kick(ctx, bus, when(at, 4), 0.8)
+      clap(ctx, bus, when(at, 6))
+    } else {
+      // After that a kick on every beat, and claps on two and four.
+      for (let n = 0; n < 8; n += 2) kick(ctx, bus, when(at, n), n ? 0.85 : 1)
       if (bar % 2) kick(ctx, bus, when(at, 7), 0.7)
       clap(ctx, bus, when(at, 2))
       clap(ctx, bus, when(at, 6))
     }
     // Shaker: every half-beat, leaning on the ones in between.
     for (let n = 0; n < 8; n++) {
-      const loud = (light ? 0.04 : 0.065) * (n % 2 ? 1 : 0.55) * touch(bar, n)
+      const loud = (light ? 0.045 : 0.07) * (n % 2 ? 1 : 0.55) * touch(bar, n)
       hiss(ctx, bus.dry, bus.noise, when(at, n), 'highpass', 6000, loud, 0.04)
+      // From the lift on, an open "tss" between the beats as well.
+      if (part >= 2 && n % 2)
+        hiss(ctx, bus.dry, bus.noise, when(at, n), 'highpass', 7500, 0.03, 0.1)
     }
   }
 
