@@ -235,8 +235,7 @@ const WrappedPlayer = ({
     // and the page can't tell. Gone once the music is switched off here.
     const tip = document.createElement('p')
     tip.className = 'wr-tip wr-rise'
-    tip.textContent =
-      'Sound on! If you hear nothing, take your phone off silent.'
+    tip.textContent = 'If you hear nothing, take your phone off silent.'
     slides[0]?.append(tip)
 
     sound()
