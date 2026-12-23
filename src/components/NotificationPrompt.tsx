@@ -8,6 +8,7 @@ import {
   enablePush,
   getPushStatus,
   resyncPush,
+  sendDueArrivals,
   sendPendingArrivals,
   turnedOffOnPurpose,
 } from '@/lib/push'
@@ -54,6 +55,21 @@ const NotificationPrompt = () => {
     sendPendingArrivals()
     window.addEventListener('online', sendPendingArrivals)
     return () => window.removeEventListener('online', sendPendingArrivals)
+  }, [])
+
+  // Arrivals of planned trips whose time has come (see sendDueArrivals): on
+  // opening the app, and each time it comes back to the front.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState === 'visible') sendDueArrivals()
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('online', check)
+    return () => {
+      document.removeEventListener('visibilitychange', check)
+      window.removeEventListener('online', check)
+    }
   }, [])
 
   useEffect(() => {

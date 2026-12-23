@@ -212,6 +212,28 @@ export const sendPendingArrivals = () => {
   for (const id of pendingArrivals()) void sendArrival(id)
 }
 
+// Not on every glance at the app: once in a while is plenty.
+const DUE_EVERY = 5 * 60 * 1000
+let lastDueCheck = 0
+
+/**
+ * Has the server send the arrival notifications of planned entries whose
+ * time has come (anyone's, not just yours): the hourly job that also does it
+ * often skips hours. Called when the app opens or comes back to the front.
+ * Fire and forget.
+ */
+export const sendDueArrivals = () => {
+  if (isOffline() || !auth.currentUser) return
+  if (Date.now() - lastDueCheck < DUE_EVERY) return
+  lastDueCheck = Date.now()
+  callApi('/api/notify/due', 'POST', {}).catch((error) => {
+    // Try again next time rather than in 5 minutes.
+    lastDueCheck = 0
+    if (!(error instanceof OfflineError))
+      console.error('Checking for arrivals failed:', error)
+  })
+}
+
 /** The "Remind me to check in" setting (days; 0 = off). */
 export const saveReminderDays = (reminderDays: number) =>
   callApi('/api/reminders', 'POST', { reminderDays })

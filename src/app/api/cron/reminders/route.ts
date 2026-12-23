@@ -9,6 +9,7 @@ import {
   REMINDER_HOURS,
 } from '@/lib/reminders'
 import { adminDb, withErrors } from '@/lib/server/admin'
+import { sendDueArrivals } from '@/lib/server/arrivals'
 import { devicesOf, sendToUsers } from '@/lib/server/push'
 
 const HOUR = 60 * 60 * 1000
@@ -42,10 +43,20 @@ const hourIn = (timeZone: string, now: number) =>
  * Runs every hour. Sends "Still in Brno?" to everyone who is in their evening
  * right now, hasn't logged or checked in for their reminder interval, hasn't
  * had a reminder within it, and has notifications on somewhere.
+ * Also sends the arrival notifications of planned entries whose time has come
+ * (see sendDueArrivals; the app does the same whenever someone opens it).
  */
 async function sendReminders(request: Request) {
   if (!isScheduler(request))
     return Response.json({ error: 'Not allowed.' }, { status: 401 })
+
+  // First, and on its own: a failure here mustn't cost anyone a reminder.
+  let arrivals = 0
+  try {
+    arrivals = await sendDueArrivals()
+  } catch (error) {
+    console.error('Arrival notifications failed:', error)
+  }
 
   const db = adminDb()
   const now = Date.now()
@@ -110,7 +121,7 @@ async function sendReminders(request: Request) {
   }
 
   // Counts only: this response shows up in the public GitHub Actions log.
-  return Response.json({ checked: users.size, due, sent })
+  return Response.json({ checked: users.size, due, sent, arrivals })
 }
 
 export const POST = withErrors(sendReminders)

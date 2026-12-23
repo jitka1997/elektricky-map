@@ -1,27 +1,21 @@
-import {
-  type DocumentData,
-  FieldValue,
-  Timestamp,
-} from 'firebase-admin/firestore'
+import { FieldValue, Timestamp } from 'firebase-admin/firestore'
 
-import { shortName } from '@/lib/names'
-import { samePlace } from '@/lib/places'
 import {
   adminDb,
   authenticate,
   unauthorized,
   withErrors,
 } from '@/lib/server/admin'
+import {
+  ARRIVED_TTL,
+  arrivedMessage,
+  nameOf,
+  PLANNED_AHEAD,
+  sameAs,
+} from '@/lib/server/arrivals'
 import { sendToUsers } from '@/lib/server/push'
 
 const HOUR = 60 * 60 * 1000
-
-// The same place, by ID (or by name for entries from before IDs).
-const sameAs = (a: DocumentData, b: DocumentData) =>
-  samePlace(
-    { city: String(a.city), country: String(a.country), placeId: a.placeId },
-    { city: String(b.city), country: String(b.country), placeId: b.placeId }
-  )
 
 const validTimeZone = (tz: unknown) => {
   if (typeof tz !== 'string') return 'UTC'
@@ -37,7 +31,8 @@ const validTimeZone = (tz: unknown) => {
  * Called by the app right after someone logs a new entry. Tells everyone
  * whose latest location is that city: "Ani just rolled into Brno" for an entry
  * logged for about now, or "Next stop: Brno! Ani is on the way" for a planned
- * one.
+ * one. (The people there when a plan's day comes hear of the arrival then:
+ * see sendDueArrivals.)
  * Entries logged for the past don't notify anyone, nor a repeat of the city
  * you were in. Each entry notifies once.
  */
@@ -62,7 +57,7 @@ async function notifyArrival(request: Request) {
   const time = (loc.createdAt as Timestamp).toMillis()
   const now = Date.now()
   const kind =
-    time > now + 10 * 60 * 1000
+    time > now + PLANNED_AHEAD
       ? 'planned'
       : time >= now - 3 * HOUR
         ? 'arrived'
@@ -85,7 +80,7 @@ async function notifyArrival(request: Request) {
     await db
       .collection('notifiedEntries')
       .doc(`${userId}_${locationId}`)
-      .create({ at: FieldValue.serverTimestamp() })
+      .create({ at: FieldValue.serverTimestamp(), kind })
   } catch {
     return Response.json({ sent: 0 })
   }
@@ -110,22 +105,15 @@ async function notifyArrival(request: Request) {
   )
   if (!recipients.length) return Response.json({ sent: 0 })
 
-  const me = users.docs.find((u) => u.id === userId)?.data() ?? {}
-  const name =
-    shortName(me.displayName ?? null, me.customName) || 'An Električka'
+  const name = nameOf(users.docs.find((u) => u.id === userId)?.data())
   const city = String(loc.city).trim()
 
   const sent =
     kind === 'arrived'
       ? await sendToUsers(
           recipients,
-          {
-            title: `Crrrrn! ${name} just rolled into ${city}`,
-            body: 'Two Električky on the same tracks. Time to meet up?',
-            url: '/',
-            tag: `arrival-${userId}`,
-          },
-          12 * 60 * 60
+          arrivedMessage(userId, name, city),
+          ARRIVED_TTL
         )
       : await sendToUsers(
           recipients,

@@ -1,6 +1,7 @@
 # Check-in reminders ("Still in Brno?"). Every hour this asks the live site
 # to send the reminders that are due; the site decides who (people in their
-# evening who haven't logged for their chosen interval).
+# evening who haven't logged for their chosen interval). The same call sends
+# the arrival notifications of planned trips whose day has come.
 #
 # Needs (repo Settings → Secrets and variables → Actions):
 #   secret   CRON_SECRET  the same value as CRON_SECRET in Vercel
@@ -24,7 +25,8 @@ jobs:
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           APP_URL: ${{ vars.APP_URL }}
-        # Counts only ({"checked":5,"due":1,"sent":1}); the log is public.
+        # Counts only ({"checked":5,"due":1,"sent":1,"arrivals":0}); the log
+        # is public.
         # Also shown on the run's Summary page.
         run: |
           # ${APP_URL%/}: works with or without a slash at the end.
