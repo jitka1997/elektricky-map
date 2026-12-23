@@ -14,7 +14,15 @@ const KEEP = [SHELL_CACHE, IMAGE_CACHE]
 
 // The app's pages. Offline, Next.js can't fetch the page you switch to and
 // loads it as a whole page instead, so each one needs a saved copy.
-const PAGES = ['/', '/history', '/plans', '/stats', '/profile', '/login']
+const PAGES = [
+  '/',
+  '/history',
+  '/plans',
+  '/stats',
+  '/profile',
+  '/login',
+  '/wrapped',
+]
 
 // Open pages show what the worker is doing (see ServiceWorkerRegister).
 const report = async (message) => {

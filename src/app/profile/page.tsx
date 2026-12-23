@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import Container from '@/components/Container'
 import NotificationSettings from '@/components/NotificationSettings'
+import WrappedLink from '@/components/wrapped/WrappedLink'
 import { useAuth } from '@/lib/AuthContext'
 import { toDateTimeLocal } from '@/lib/dates'
 import { saveJsonFile } from '@/lib/download'
@@ -113,6 +114,8 @@ const ProfilePage = () => {
       <h1 className="mb-8 text-3xl font-bold">Profile</h1>
 
       <div className="space-y-6">
+        <WrappedLink />
+
         <section className="card bg-base-200 shadow-md">
           <div className="card-body gap-4">
             <h2 className="card-title">How others see you</h2>

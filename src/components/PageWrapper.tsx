@@ -47,6 +47,9 @@ const PageWrapper = ({ children }: { children: ReactNode }) => {
     )
   }
 
+  // Wrapped is a full-screen story of its own: no bar, no footer around it.
+  if (pathname === '/wrapped') return <>{children}</>
+
   return (
     <div className="bg-base-100 m-0 flex min-h-screen flex-col">
       {!isLoginPage && (
