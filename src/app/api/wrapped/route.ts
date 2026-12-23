@@ -22,11 +22,16 @@ const YEAR = '2026'
 const notYet = () => Response.json({ available: false })
 
 async function getWrapped(request: Request) {
+  if (!request.headers.get('authorization')) return unauthorized()
+  const db = adminDb()
+  // Read while the sign-in is being checked, not after: it saves a round trip.
+  const reading = db.doc(`wrapped/${YEAR}`).get()
+  // Nobody waits for it when the sign-in fails.
+  reading.catch(() => {})
   const userId = await authenticate(request)
   if (!userId) return unauthorized()
 
-  const db = adminDb()
-  const config = (await db.doc(`wrapped/${YEAR}`).get()).data()
+  const config = (await reading).data()
   if (!config) return notYet()
 
   const admin = Array.isArray(config.admins) && config.admins.includes(userId)

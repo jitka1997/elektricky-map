@@ -3,14 +3,15 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 
-import { wrappedAvailable } from '@/lib/wrapped'
+import { wrappedAvailable, wrappedKnown } from '@/lib/wrapped'
 
 /**
  * The way in to Električky Wrapped. Shows only once the server says there is
  * one for you: before it opens to everyone, that is just an admin.
  */
 const WrappedLink = () => {
-  const [available, setAvailable] = useState(false)
+  // Starts from what the device remembers, so it doesn't pop in late.
+  const [available, setAvailable] = useState(wrappedKnown)
 
   useEffect(() => {
     let gone = false

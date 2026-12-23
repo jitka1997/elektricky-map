@@ -1,18 +1,25 @@
 'use client'
 import { usePathname } from 'next/navigation'
-import React, { ReactNode } from 'react'
+import React, { ReactNode, useEffect } from 'react'
 
 import Container from '@/components/Container'
 import NavBar from '@/components/NavBar'
 import NotificationPrompt from '@/components/NotificationPrompt'
 import { useOnline } from '@/components/Toasts'
 import { useAuth } from '@/lib/AuthContext'
+import { wrappedAvailable } from '@/lib/wrapped'
 
 const PageWrapper = ({ children }: { children: ReactNode }) => {
   const pathname = usePathname()
   const isLoginPage = pathname === '/login'
   const { user, authorized, loading, logout } = useAuth()
   const online = useOnline()
+
+  // Asks about Wrapped as soon as the app opens, so the answer is there by
+  // the time anyone reaches the Profile page.
+  useEffect(() => {
+    if (user && authorized) void wrappedAvailable()
+  }, [user, authorized])
 
   // Wait for auth (and, for a signed-in user, the allowlist check) to resolve
   // before rendering the app shell — otherwise it flashes before the gate.
