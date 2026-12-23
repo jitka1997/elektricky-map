@@ -69,9 +69,24 @@
   outline: 3px solid var(--wr-gold);
   outline-offset: -3px;
 }
-/* No music yet. */
+/* Music off: the speaker loses its waves and gets a stroke through it. */
 .wr-fit [data-wr='music'] {
-  display: none !important;
+  position: relative;
+}
+.wr-muted [data-wr='music'] svg path:nth-child(n + 2) {
+  display: none;
+}
+.wr-muted [data-wr='music']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 24px;
+  margin: -12px 0 0 -1px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(-45deg);
 }
 
 /* The slides' entrance animations */

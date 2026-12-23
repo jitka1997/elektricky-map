@@ -3,17 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import type { WrappedStory } from '@/lib/wrapped'
+import { createWrappedMusic } from '@/lib/wrappedMusic'
 
 // The slides are drawn at this size and scaled to the screen.
 const WIDTH = 390
 const HEIGHT = 844
 // Holding a slide this long pauses it; shorter is a tap.
 const HOLD_MS = 220
+// Remembers on this device that you turned the music off.
+const MUTED_KEY = 'wrapped-muted'
 
 /**
  * Plays one person's Wrapped like a story: a slide moves on by itself when
  * the bar at its top has filled, a tap on the right skips ahead and on the
- * left goes back, and holding the slide or the pause button stops it.
+ * left goes back, and holding the slide or the pause button stops it. Music
+ * starts with your first tap and stops and starts with the slides.
  *
  * The slides are ready markup, so this works on them directly: one slide is
  * shown at a time, and the class wr-play starts its animations and its timer.
@@ -52,6 +56,20 @@ const WrappedPlayer = ({
     let holdTimer: ReturnType<typeof setTimeout> | undefined
     let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
+    // The music: on unless you turned it off before. It can only start from
+    // a tap or a key (browsers keep a page quiet until then).
+    const music = createWrappedMusic()
+    let muted = false
+    try {
+      muted = localStorage.getItem(MUTED_KEY) === '1'
+    } catch {}
+    const sound = () => {
+      music.setMuted(muted)
+      stageEl.classList.toggle('wr-muted', muted)
+      for (const button of fitEl.querySelectorAll('[data-wr="music"]'))
+        button.setAttribute('aria-label', muted ? 'Music on' : 'Music off')
+    }
+
     const resize = () => {
       const scale = Math.min(
         safeEl.clientWidth / WIDTH,
@@ -74,6 +92,8 @@ const WrappedPlayer = ({
       stageEl.classList.toggle('wr-paused', paused)
       for (const button of fitEl.querySelectorAll('[data-wr="pause"]'))
         button.setAttribute('aria-label', paused ? 'Play' : 'Pause')
+      if (paused || held || document.hidden) music.rest()
+      else music.wake()
     }
 
     // Shows one slide and starts its animation from the beginning.
@@ -165,13 +185,21 @@ const WrappedPlayer = ({
       const button = (event.target as Element).closest<HTMLElement>('button')
       if (button) {
         const what = button.dataset.wr
-        if (what === 'close') close.current()
-        else if (what === 'pause') {
+        if (what === 'close') return close.current()
+        music.start()
+        if (what === 'pause') {
           paused = !paused
           still()
+        } else if (what === 'music') {
+          muted = !muted
+          try {
+            localStorage.setItem(MUTED_KEY, muted ? '1' : '0')
+          } catch {}
+          sound()
         } else if (what === 'share') share()
         return
       }
+      music.start()
       const box = fitEl.getBoundingClientRect()
       const back = event.clientX - box.left < box.width / 3
       show(current + (back ? -1 : 1))
@@ -180,6 +208,7 @@ const WrappedPlayer = ({
       const onButton = (event.target as Element | null)?.closest?.('button')
       if (event.key === 'ArrowRight' || (event.key === ' ' && !onButton)) {
         event.preventDefault()
+        music.start()
         show(current + 1)
       } else if (event.key === 'ArrowLeft') {
         event.preventDefault()
@@ -202,6 +231,7 @@ const WrappedPlayer = ({
     document.documentElement.style.overflow = 'hidden'
 
     resize()
+    sound()
     show(0)
     fitEl.focus({ preventScroll: true })
 
@@ -222,7 +252,8 @@ const WrappedPlayer = ({
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', still)
       document.documentElement.style.overflow = scroll
-      stageEl.classList.remove('wr-held', 'wr-paused')
+      stageEl.classList.remove('wr-held', 'wr-paused', 'wr-muted')
+      music.stop()
     }
   }, [story])
 
