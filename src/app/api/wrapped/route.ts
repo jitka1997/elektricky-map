@@ -17,6 +17,7 @@ import {
 //   admins  user IDs who can open it early, and anyone's story
 //   owners  user ID → the key of that person's story
 //   people  [{ key, name }], in the order shown to an admin
+//   announcedAt  when everyone was told (see ./announce), if they were
 const YEAR = '2026'
 
 const notYet = () => Response.json({ available: false })
@@ -65,8 +66,15 @@ async function getWrapped(request: Request) {
       slides: story.slides,
       defs: story.defs ?? '',
       card: story.card ?? null,
-      // An admin gets the list, to look at each person's.
+      // An admin gets the list, to look at each person's, and where the
+      // release stands.
       people: admin ? people : undefined,
+      release: admin
+        ? {
+            open: config.open === true,
+            announcedAt: config.announcedAt?.toDate?.().toISOString() ?? null,
+          }
+        : undefined,
     },
     { headers: { 'cache-control': 'private, no-store' } }
   )

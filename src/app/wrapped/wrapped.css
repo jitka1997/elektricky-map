@@ -330,6 +330,29 @@
   outline: 3px solid var(--wr-gold);
   outline-offset: 3px;
 }
+.wr-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+  border-color: rgba(255, 243, 224, 0.3);
+}
+.wr-button-gold {
+  border-color: var(--wr-gold);
+  background: var(--wr-gold);
+  color: var(--wr-brown);
+}
+/* An admin's "Tell everyone" */
+.wr-announce,
+.wr-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wr-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--wr-muted);
+}
 .wr-spinner {
   width: 36px;
   height: 36px;

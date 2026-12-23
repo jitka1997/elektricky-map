@@ -14,8 +14,10 @@ export interface WrappedStory {
   defs: string
   // The last slide as a picture to share: a data URL, or null if not made.
   card: string | null
-  // Only for an admin: everyone, to look at each person's.
+  // Only for an admin: everyone, to look at each person's…
   people?: { key: string; name: string }[]
+  // …and whether it is open to everyone, and when they were told.
+  release?: { open: boolean; announcedAt: string | null }
 }
 
 const get = async (query: string) => {
@@ -104,4 +106,30 @@ export const fetchWrapped = async (
 ): Promise<WrappedStory | null> => {
   const data = await get(as ? `?as=${encodeURIComponent(as)}` : '')
   return data.available ? (data as WrappedStory) : null
+}
+
+/**
+ * Sends the "your Wrapped is ready" notification (an admin only): to the
+ * admin's own devices as a test, or to everyone. Returns how many devices got
+ * it. Throws with the server's reason when it refuses.
+ */
+export const announceWrapped = async (options: {
+  test?: boolean
+  again?: boolean
+}): Promise<number> => {
+  if (isOffline()) throw new OfflineError('Sending')
+  const token = await auth.currentUser?.getIdToken()
+  if (!token) throw new Error('Not signed in')
+  const response = await fetch('/api/wrapped/announce', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(options),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok)
+    throw new Error(data.error ?? `Request failed (${response.status})`)
+  return data.sent ?? 0
 }
