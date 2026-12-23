@@ -7,6 +7,7 @@ import { Suspense, useEffect } from 'react'
 import CheckInPrompt from '@/components/CheckInPrompt'
 import { LocationSelect } from '@/components/CitySelect'
 import Container from '@/components/Container'
+import WrappedLink from '@/components/wrapped/WrappedLink'
 import { useAuth } from '@/lib/AuthContext'
 import { TITLE } from '@/lib/constants'
 
@@ -43,6 +44,7 @@ const Home = () => {
         <div className="mb-6 flex items-center justify-between">
           <h1 className="text-base-content text-3xl font-bold">{TITLE}</h1>
         </div>
+        <WrappedLink home />
         <Container className="flex flex-col gap-4">
           <MapWithNoSSR />
           <LocationSelect />
