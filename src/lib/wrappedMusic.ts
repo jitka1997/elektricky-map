@@ -1,116 +1,84 @@
-// The music behind Električky Wrapped: a slow, layered loop the browser plays
-// itself, so there is no sound file. Soft electric-piano chords and a warm
-// pad underneath, a bass, a quiet swung beat, a plucked line, and a sparse
-// tune on top that leaves room. Sixteen bars in four parts that build:
+// The music behind Električky Wrapped: a cheerful, bouncy loop the browser
+// plays itself, so there is no sound file. A marimba carries the tune over
+// short bright chords, a bass that bounces with them, claps, a shaker and a
+// little sleigh bell. Thirty-two bars in four parts of eight:
 //
-//   A  chords and tune only (the first time round), then the bass comes in
-//   B  the beat and the plucked line join, the tune steps back
-//   C  other chords, the tune answers itself, a little sleigh bell
-//   D  everything, coming home, and thinning out before it goes round again
+//   hook   the tune, bare the first time round, then the bass comes in
+//   verse  a calmer tune lower down, with the full beat
+//   lift   other chords, the tune climbs, sleigh bell and a glockenspiel
+//   hook   the tune again with everything, the glockenspiel on top
 
-const BPM = 80
+const BPM = 104
 const BEAT = 60 / BPM
 const BAR = 4 * BEAT
-export const BARS = 16
+export const BARS = 32
 export const LOOP_SECONDS = BARS * BAR
-// Notes between the beats land a little late: a lazy swing.
-const SWING = BEAT * 0.09
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12)
+const STEPS: Record<string, number> = {
+  C: 0,
+  D: 2,
+  E: 4,
+  F: 5,
+  G: 7,
+  A: 9,
+  B: 11,
+}
+/** A bar of tune as written below: eight half-beats, a dot for a rest. */
+const line = (text: string) =>
+  text
+    .split(' ')
+    .map((n) => (n === '.' ? 0 : 12 * (Number(n[1]) + 1) + STEPS[n[0]]))
 /** When half-beat `n` (0 to 7) of a bar starting at `at` sounds. */
-const when = (at: number, n: number) =>
-  at + (n * BEAT) / 2 + (n % 2 ? SWING : 0)
+const when = (at: number, n: number) => at + (n * BEAT) / 2
 /** A little unevenness, the same every time: 0.85 to 1. */
 const touch = (bar: number, n: number) => 1 - 0.05 * ((bar * 7 + n * 3) % 4)
 
-// One chord a bar. `keys` are the piano's notes, `bass` its root.
-const C9 = { keys: [55, 59, 62, 64], bass: 48 }
-const Am9 = { keys: [55, 59, 60, 64], bass: 45 }
-const F9 = { keys: [57, 60, 64, 67], bass: 41 }
-const G6 = { keys: [57, 59, 62, 64], bass: 43 }
-const Gadd9 = { keys: [55, 57, 59, 62], bass: 43 }
-const Em7 = { keys: [55, 59, 62, 64], bass: 40 }
-const Am7 = { keys: [55, 60, 64, 67], bass: 45 }
-const Dm9 = { keys: [53, 57, 60, 64], bass: 50 }
-const Gsus = { keys: [53, 57, 60, 62], bass: 43 }
-const C69 = { keys: [55, 57, 62, 64], bass: 48 }
-const CHORDS = [
-  ...[C9, Am9, F9, G6],
-  ...[C9, Am9, F9, G6],
-  ...[F9, Gadd9, Em7, Am7],
-  ...[Dm9, Gsus, C9, C69],
+// The chords: what the short chords play, and the bass under them.
+const C = { notes: [60, 64, 67], bass: 48 }
+const G = { notes: [59, 62, 67], bass: 43 }
+const Am = { notes: [60, 64, 69], bass: 45 }
+const F = { notes: [60, 65, 69], bass: 41 }
+const CoverE = { notes: [60, 64, 67], bass: 52 }
+const HOME = [C, G, Am, F, C, G, F, G]
+const AWAY = [F, G, CoverE, Am, F, G, C, C]
+const CHORDS = [...HOME, ...HOME, ...AWAY, ...HOME]
+
+const HOOK = [
+  'E5 . E5 G5 . . E5 .',
+  'D5 . . B4 D5 . G5 .',
+  'E5 . E5 A5 . . G5 .',
+  'F5 . E5 . C5 . . .',
+  'E5 . E5 G5 . . C6 .',
+  'B5 . G5 . D5 . G5 .',
+  'A5 . G5 F5 . E5 D5 .',
+  'D5 . . . G5 . . .',
 ]
-// The tune: [half-beat, note] pairs for each bar. Mostly rests.
-const TUNE: [number, number][][] = [
-  [
-    [0, 72],
-    [3, 74],
-    [4, 76],
-  ],
-  [
-    [2, 79],
-    [4, 76],
-    [7, 74],
-  ],
-  [
-    [0, 72],
-    [3, 69],
-    [6, 72],
-  ],
-  [
-    [2, 74],
-    [4, 71],
-  ],
-  [],
-  [
-    [4, 67],
-    [6, 69],
-  ],
-  [
-    [0, 72],
-    [3, 76],
-    [4, 74],
-  ],
-  [],
-  [
-    [0, 76],
-    [3, 72],
-    [4, 69],
-  ],
-  [
-    [0, 74],
-    [3, 71],
-    [4, 67],
-  ],
-  [
-    [0, 76],
-    [2, 79],
-    [5, 76],
-    [6, 74],
-  ],
-  [
-    [0, 72],
-    [4, 69],
-  ],
-  [
-    [0, 77],
-    [3, 76],
-    [4, 72],
-    [6, 69],
-  ],
-  [
-    [0, 74],
-    [3, 72],
-    [6, 69],
-  ],
-  [
-    [0, 76],
-    [4, 79],
-  ],
-  [],
+const VERSE = [
+  'C5 . . C5 D5 . E5 .',
+  'D5 . . . B4 . G4 .',
+  'A4 . . C5 E5 . D5 .',
+  'C5 . . . A4 . . .',
+  'C5 . . C5 D5 . E5 .',
+  'G5 . . . D5 . B4 .',
+  'C5 . D5 E5 . . F5 .',
+  'D5 . . G5 . . G5 A5',
 ]
-// Which of the chord's notes the plucked line plays on each half-beat.
-const PLUCKS = [0, 2, 1, 3, 2, 1, 3, 2]
+const LIFT = [
+  'A5 . . F5 A5 . C6 .',
+  'B5 . . G5 D5 . . .',
+  'G5 . E5 G5 . . C6 .',
+  'A5 . . . E5 . C5 .',
+  'F5 . A5 C6 . . A5 .',
+  'G5 . B5 D6 . . B5 .',
+  'C6 . . G5 E5 . G5 .',
+  'C5 . . . . E5 G5 E5',
+]
+const TUNE = [...HOOK, ...VERSE, ...LIFT, ...HOOK].map(line)
+// The chords and the bass share one bounce: three, three, two.
+const BOUNCE = [0, 3, 6]
+// A run up the glockenspiel into the next part.
+const RUN = line('. . . . G5 A5 C6 D6')
 
 /**
  * Where the sound goes. `dry` is straight out; `near` also gets a little of
@@ -133,22 +101,27 @@ const dice = (seed: number) => () => {
 export const makeBus = (ctx: BaseAudioContext, to: AudioNode): MusicBus => {
   const squash = ctx.createDynamicsCompressor()
   squash.threshold.value = -16
-  squash.ratio.value = 3
-  squash.attack.value = 0.01
-  squash.release.value = 0.25
-  squash.connect(to)
-  // Takes the edge off the top: nothing here needs to be bright.
-  const warm = ctx.createBiquadFilter()
-  warm.type = 'lowpass'
-  warm.frequency.value = 9000
-  warm.Q.value = 0.5
-  warm.connect(squash)
+  squash.ratio.value = 4
+  squash.attack.value = 0.003
+  squash.release.value = 0.2
+  // A ceiling after it: the loudest hits are rounded off, never cut off.
+  const ceiling = ctx.createWaveShaper()
+  const curve = new Float32Array(2049)
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / (curve.length - 1)) * 2 - 1
+    const over = Math.abs(x) - 0.6
+    curve[i] =
+      over <= 0 ? x : Math.sign(x) * (0.6 + 0.3 * Math.tanh(over / 0.3))
+  }
+  ceiling.curve = curve
+  squash.connect(ceiling)
+  ceiling.connect(to)
   const dry = ctx.createGain()
-  dry.gain.value = 1.1
-  dry.connect(warm)
+  dry.gain.value = 1
+  dry.connect(squash)
 
-  // The room: two seconds of fading hiss to play the notes through.
-  const seconds = 2.2
+  // The room: a second of fading hiss to play the notes through.
+  const seconds = 1.2
   const length = Math.floor(ctx.sampleRate * seconds)
   const shape = ctx.createBuffer(2, length, ctx.sampleRate)
   for (let side = 0; side < 2; side++) {
@@ -160,9 +133,9 @@ export const makeBus = (ctx: BaseAudioContext, to: AudioNode): MusicBus => {
   room.buffer = shape
   const dull = ctx.createBiquadFilter()
   dull.type = 'lowpass'
-  dull.frequency.value = 3800
+  dull.frequency.value = 5000
   const roomLevel = ctx.createGain()
-  roomLevel.gain.value = 0.55
+  roomLevel.gain.value = 0.4
   room.connect(dull)
   dull.connect(roomLevel)
   roomLevel.connect(dry)
@@ -171,18 +144,17 @@ export const makeBus = (ctx: BaseAudioContext, to: AudioNode): MusicBus => {
   const echo = ctx.createDelay(1)
   echo.delayTime.value = BEAT * 0.75
   const again = ctx.createGain()
-  again.gain.value = 0.3
+  again.gain.value = 0.25
   const echoTone = ctx.createBiquadFilter()
   echoTone.type = 'lowpass'
-  echoTone.frequency.value = 2200
+  echoTone.frequency.value = 2600
   echo.connect(echoTone)
   echoTone.connect(again)
   again.connect(echo)
   const echoLevel = ctx.createGain()
-  echoLevel.gain.value = 0.22
+  echoLevel.gain.value = 0.2
   echoTone.connect(echoLevel)
   echoLevel.connect(dry)
-  echoLevel.connect(room)
 
   const send = (toRoom: number, toEcho: number) => {
     const input = ctx.createGain()
@@ -200,75 +172,111 @@ export const makeBus = (ctx: BaseAudioContext, to: AudioNode): MusicBus => {
     return input
   }
 
-  // A second of hiss, for the beat's brushes.
+  // A second of hiss, for the claps, the shaker and the sleigh bell.
   const noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
   const roll = dice(7)
   const data = noise.getChannelData(0)
   for (let i = 0; i < data.length; i++) data[i] = roll()
 
-  return { dry, near: send(0.3, 0), far: send(0.5, 0.6), noise }
+  return { dry, near: send(0.25, 0), far: send(0.35, 0.5), noise }
 }
 
-// An electric piano: each note is a tone bent by a second one, strongly at
-// the start (the "tine") and hardly at all as it rings on.
-const keys = (
+// Struck notes: a tone and a quiet higher ring that dies sooner. Short and
+// woody for the marimba, long and thin for the glockenspiel.
+const struck = (
+  ctx: BaseAudioContext,
+  to: AudioNode,
+  midi: number,
+  at: number,
+  loud: number,
+  rings: number,
+  ring: [times: number, share: number, rings: number]
+) => {
+  const level = ctx.createGain()
+  level.gain.setValueAtTime(0.0001, at)
+  level.gain.exponentialRampToValueAtTime(loud, at + 0.004)
+  level.gain.exponentialRampToValueAtTime(0.0001, at + rings)
+  level.connect(to)
+  for (const [times, share, lasts] of [[1, 1, rings], ring]) {
+    const tone = ctx.createOscillator()
+    tone.type = 'sine'
+    tone.frequency.value = hz(midi) * times
+    const part = ctx.createGain()
+    part.gain.setValueAtTime(share, at)
+    part.gain.exponentialRampToValueAtTime(0.0001, at + lasts)
+    tone.connect(part)
+    part.connect(level)
+    tone.start(at)
+    tone.stop(at + rings + 0.05)
+  }
+}
+const marimba = (
+  ctx: BaseAudioContext,
+  bus: MusicBus,
+  midi: number,
+  at: number,
+  loud: number
+) => struck(ctx, bus.far, midi, at, 0.36 * loud, 0.75, [4, 0.3, 0.14])
+const glock = (
+  ctx: BaseAudioContext,
+  bus: MusicBus,
+  midi: number,
+  at: number,
+  loud: number
+) => struck(ctx, bus.far, midi, at, 0.1 * loud, 1.3, [2.76, 0.2, 0.5])
+
+// The short bright chords.
+const stab = (
   ctx: BaseAudioContext,
   bus: MusicBus,
   notes: number[],
   at: number,
-  length: number,
   loud: number
 ) => {
-  notes.forEach((midi, i) => {
-    // Rolled from the bottom up, like a hand.
-    const t = at + i * 0.016
-    const pitch = hz(midi)
-    const tone = ctx.createOscillator()
-    tone.type = 'sine'
-    tone.frequency.value = pitch
-    const bend = ctx.createOscillator()
-    bend.type = 'sine'
-    bend.frequency.value = pitch
-    const depth = ctx.createGain()
-    depth.gain.setValueAtTime(pitch * 1.5, t)
-    depth.gain.exponentialRampToValueAtTime(pitch * 0.5, t + 0.5)
-    bend.connect(depth)
-    depth.connect(tone.frequency)
-    const level = ctx.createGain()
-    const peak = (loud * 0.085) / Math.sqrt(notes.length / 4)
-    const held = Math.max(t + 0.6, at + length - 0.25)
-    level.gain.setValueAtTime(0.0001, t)
-    level.gain.exponentialRampToValueAtTime(peak, t + 0.008)
-    level.gain.exponentialRampToValueAtTime(peak * 0.4, t + 0.6)
-    level.gain.setValueAtTime(peak * 0.4, held)
-    level.gain.linearRampToValueAtTime(0.0001, held + 0.4)
-    tone.connect(level)
-    level.connect(bus.near)
-    for (const part of [tone, bend]) {
-      part.start(t)
-      part.stop(held + 0.45)
+  const close = ctx.createBiquadFilter()
+  close.type = 'lowpass'
+  close.frequency.setValueAtTime(3400, at)
+  close.frequency.exponentialRampToValueAtTime(1300, at + 0.22)
+  const level = ctx.createGain()
+  level.gain.setValueAtTime(0.0001, at)
+  level.gain.exponentialRampToValueAtTime(0.15 * loud, at + 0.005)
+  level.gain.exponentialRampToValueAtTime(0.0001, at + 0.38)
+  close.connect(level)
+  level.connect(bus.near)
+  for (const midi of notes) {
+    // Each note and, more quietly, its octave.
+    for (const [up, kind, share] of [
+      [0, 'triangle', 1],
+      [12, 'sine', 0.35],
+    ] as const) {
+      const tone = ctx.createOscillator()
+      tone.type = kind
+      tone.frequency.value = hz(midi + up)
+      const part = ctx.createGain()
+      part.gain.value = share
+      tone.connect(part)
+      part.connect(close)
+      tone.start(at)
+      tone.stop(at + 0.4)
     }
-  })
+  }
 }
 
-// A warm bed under everything, slowly opening and closing.
+// A quiet bed that holds the chord between the short ones.
 const pad = (
   ctx: BaseAudioContext,
   bus: MusicBus,
   notes: number[],
-  at: number,
-  open: number
+  at: number
 ) => {
   const soft = ctx.createBiquadFilter()
   soft.type = 'lowpass'
-  soft.frequency.setValueAtTime(open * 0.7, at)
-  soft.frequency.linearRampToValueAtTime(open, at + BAR / 2)
-  soft.frequency.linearRampToValueAtTime(open * 0.7, at + BAR)
+  soft.frequency.value = 1800
   const level = ctx.createGain()
   level.gain.setValueAtTime(0.0001, at)
-  level.gain.linearRampToValueAtTime(0.032, at + 0.8)
-  level.gain.setValueAtTime(0.032, at + BAR - 0.2)
-  level.gain.linearRampToValueAtTime(0.0001, at + BAR + 0.9)
+  level.gain.linearRampToValueAtTime(0.03, at + 0.3)
+  level.gain.setValueAtTime(0.03, at + BAR - 0.1)
+  level.gain.linearRampToValueAtTime(0.0001, at + BAR + 0.3)
   soft.connect(level)
   level.connect(bus.near)
   for (const midi of notes) {
@@ -280,67 +288,9 @@ const pad = (
       tone.detune.value = cents
       tone.connect(soft)
       tone.start(at)
-      tone.stop(at + BAR + 1)
+      tone.stop(at + BAR + 0.35)
     }
   }
-}
-
-// The tune's voice: round and glassy, low enough not to pierce.
-const chime = (
-  ctx: BaseAudioContext,
-  bus: MusicBus,
-  midi: number,
-  at: number,
-  loud: number
-) => {
-  const level = ctx.createGain()
-  level.gain.setValueAtTime(0.0001, at)
-  level.gain.exponentialRampToValueAtTime(0.23 * loud, at + 0.012)
-  level.gain.exponentialRampToValueAtTime(0.0001, at + 1.7)
-  level.connect(bus.far)
-  // The note, and quietly its octave and the fifth above that.
-  for (const [times, share, rings] of [
-    [1, 1, 1.75],
-    [2, 0.35, 1],
-    [3, 0.08, 0.4],
-  ]) {
-    const tone = ctx.createOscillator()
-    tone.type = 'sine'
-    tone.frequency.value = hz(midi) * times
-    const part = ctx.createGain()
-    part.gain.setValueAtTime(share, at)
-    part.gain.exponentialRampToValueAtTime(0.0001, at + rings)
-    tone.connect(part)
-    part.connect(level)
-    tone.start(at)
-    tone.stop(at + 1.8)
-  }
-}
-
-// The plucked line: short, muted notes that close as they ring.
-const pluck = (
-  ctx: BaseAudioContext,
-  bus: MusicBus,
-  midi: number,
-  at: number,
-  loud: number
-) => {
-  const tone = ctx.createOscillator()
-  tone.type = 'triangle'
-  tone.frequency.value = hz(midi)
-  const close = ctx.createBiquadFilter()
-  close.type = 'lowpass'
-  close.frequency.setValueAtTime(3200, at)
-  close.frequency.exponentialRampToValueAtTime(900, at + 0.25)
-  const level = ctx.createGain()
-  level.gain.setValueAtTime(0.0001, at)
-  level.gain.exponentialRampToValueAtTime(0.15 * loud, at + 0.005)
-  level.gain.exponentialRampToValueAtTime(0.0001, at + 0.34)
-  tone.connect(close)
-  close.connect(level)
-  level.connect(bus.near)
-  tone.start(at)
-  tone.stop(at + 0.36)
 }
 
 const bass = (
@@ -353,7 +303,7 @@ const bass = (
 ) => {
   const level = ctx.createGain()
   level.gain.setValueAtTime(0.0001, at)
-  level.gain.linearRampToValueAtTime(0.17 * loud, at + 0.03)
+  level.gain.linearRampToValueAtTime(0.14 * loud, at + 0.02)
   level.gain.exponentialRampToValueAtTime(0.0001, at + length)
   level.connect(bus.dry)
   // An octave up as well: a phone's speaker has no low notes.
@@ -381,20 +331,19 @@ const kick = (
 ) => {
   const tone = ctx.createOscillator()
   tone.type = 'sine'
-  tone.frequency.setValueAtTime(130, at)
-  tone.frequency.exponentialRampToValueAtTime(50, at + 0.11)
+  tone.frequency.setValueAtTime(140, at)
+  tone.frequency.exponentialRampToValueAtTime(52, at + 0.1)
   const level = ctx.createGain()
   level.gain.setValueAtTime(0.0001, at)
-  level.gain.linearRampToValueAtTime(0.32 * loud, at + 0.005)
-  level.gain.exponentialRampToValueAtTime(0.0001, at + 0.24)
+  level.gain.linearRampToValueAtTime(0.24 * loud, at + 0.004)
+  level.gain.exponentialRampToValueAtTime(0.0001, at + 0.2)
   tone.connect(level)
   level.connect(bus.dry)
   tone.start(at)
-  tone.stop(at + 0.26)
+  tone.stop(at + 0.22)
 }
 
-// A burst of hiss through a filter: the brush on beats two and four, the
-// ticking in between, and the sleigh bell.
+// A burst of hiss through a filter: claps, the shaker, the sleigh bell.
 const hiss = (
   ctx: BaseAudioContext,
   to: AudioNode,
@@ -410,10 +359,10 @@ const hiss = (
   const band = ctx.createBiquadFilter()
   band.type = kind
   band.frequency.value = pitch
-  band.Q.value = kind === 'bandpass' ? (pitch > 5000 ? 5 : 0.9) : 0.7
+  band.Q.value = kind === 'bandpass' ? (pitch > 5000 ? 5 : 1.1) : 0.7
   const level = ctx.createGain()
   level.gain.setValueAtTime(0.0001, at)
-  level.gain.linearRampToValueAtTime(loud, at + 0.004)
+  level.gain.linearRampToValueAtTime(loud, at + 0.003)
   level.gain.exponentialRampToValueAtTime(0.0001, at + length)
   source.connect(band)
   band.connect(level)
@@ -422,27 +371,17 @@ const hiss = (
   source.start(at, (at * 7.3) % 0.8, length + 0.02)
 }
 
-const brush = (ctx: BaseAudioContext, bus: MusicBus, at: number) => {
-  hiss(ctx, bus.near, bus.noise, at, 'bandpass', 1700, 0.13, 0.16)
-  // A soft knock under it.
-  const tone = ctx.createOscillator()
-  tone.type = 'triangle'
-  tone.frequency.setValueAtTime(210, at)
-  tone.frequency.exponentialRampToValueAtTime(150, at + 0.07)
-  const level = ctx.createGain()
-  level.gain.setValueAtTime(0.0001, at)
-  level.gain.linearRampToValueAtTime(0.08, at + 0.004)
-  level.gain.exponentialRampToValueAtTime(0.0001, at + 0.09)
-  tone.connect(level)
-  level.connect(bus.near)
-  tone.start(at)
-  tone.stop(at + 0.1)
+// Several hands, not quite together.
+const clap = (ctx: BaseAudioContext, bus: MusicBus, at: number) => {
+  hiss(ctx, bus.near, bus.noise, at, 'bandpass', 1500, 0.09, 0.03)
+  hiss(ctx, bus.near, bus.noise, at + 0.011, 'bandpass', 1700, 0.1, 0.03)
+  hiss(ctx, bus.near, bus.noise, at + 0.023, 'bandpass', 1600, 0.15, 0.14)
 }
 
 /**
  * Schedules one bar (0 to BARS - 1) to start at `at`, in the context's time.
  * `round` is how many times the loop has already gone round: the very first
- * bars start bare, later rounds keep a little of the beat there.
+ * bars start bare, later rounds keep the beat going there.
  */
 export const scheduleBar = (
   ctx: BaseAudioContext,
@@ -451,66 +390,70 @@ export const scheduleBar = (
   at: number,
   round = 0
 ) => {
-  const part = Math.floor(bar / 4) // 0 to 3: A, B, C, D
+  const part = Math.floor(bar / 8) // 0 hook, 1 verse, 2 lift, 3 hook again
   const chord = CHORDS[bar]
-  const opening = part === 0 && round === 0
-  const ending = bar === BARS - 1
+  // The first four bars ever: tune and chords only.
+  const bare = round === 0 && bar < 4
+  // The rest of the first hook: lighter than what follows.
+  const light = part === 0
+  // The last bar of the verse and of the loop: a run into what comes next.
+  const turn = bar % 16 === 15
 
-  pad(ctx, bus, chord.keys, at, part === 2 ? 1700 : part === 3 ? 1400 : 1000)
-
-  // Piano: the chord on the one, and a lighter touch of it later in the bar.
-  keys(ctx, bus, chord.keys, at, BAR * 0.95, 1)
-  if (!opening && !ending) {
-    const again = part === 2 ? 5 : 3
-    keys(ctx, bus, chord.keys.slice(1), when(at, again), BEAT * 1.1, 0.55)
+  pad(ctx, bus, chord.notes, at)
+  for (const n of BOUNCE) {
+    stab(ctx, bus, chord.notes, when(at, n), (n ? 0.8 : 1) * touch(bar, n))
   }
 
-  // Bass: stays out of the first two bars, then long notes, then it moves.
-  if (!(opening && bar < 2)) {
-    if (opening || ending) bass(ctx, bus, chord.bass, at, BEAT * 3, 0.8)
+  if (!bare) {
+    if (light && round === 0) bass(ctx, bus, chord.bass, at, BEAT * 3, 0.8)
     else {
-      bass(ctx, bus, chord.bass, at, BEAT * 1.4, 1)
-      bass(ctx, bus, chord.bass, when(at, 3), BEAT * 0.9, 0.75)
-      bass(ctx, bus, chord.bass + 7, when(at, 6), BEAT * 0.9, 0.7)
+      bass(ctx, bus, chord.bass, at, BEAT * 1.3, 1)
+      bass(ctx, bus, chord.bass + 12, when(at, 3), BEAT * 0.8, 0.7)
+      bass(ctx, bus, chord.bass + 7, when(at, 6), BEAT * 0.9, 0.8)
     }
   }
 
-  for (const [n, midi] of TUNE[bar]) {
-    chime(ctx, bus, midi, when(at, n), touch(bar, n))
+  TUNE[bar].forEach((midi, n) => {
+    if (!midi) return
+    marimba(ctx, bus, midi, when(at, n), touch(bar, n))
+    // In the last part the glockenspiel plays along on the strong beats, an
+    // octave up where that isn't shrill.
+    if (part === 3 && n % 4 === 0) {
+      glock(ctx, bus, midi > 79 ? midi : midi + 12, when(at, n), 0.8)
+    }
+  })
+  // In the lift it answers on its own instead, every other bar.
+  if (part === 2 && bar % 2 === 1) {
+    glock(ctx, bus, chord.notes[2] + 12, when(at, 5), 0.8)
+    glock(ctx, bus, chord.notes[1] + 12, when(at, 6), 0.7)
   }
-
-  // The plucked line, an octave above the piano.
-  if ((part === 1 || part === 3) && !ending) {
-    PLUCKS.forEach((which, n) => {
-      const loud = (n % 2 ? 0.75 : 1) * touch(bar, n)
-      pluck(ctx, bus, chord.keys[which] + 12, when(at, n), loud)
+  if (turn) {
+    RUN.forEach((midi, n) => {
+      if (midi) glock(ctx, bus, midi, when(at, n), 0.6 + n * 0.06)
     })
   }
 
-  // The beat: nothing at the very start, only a pulse when A comes round
-  // again, the full pattern from B on, and a breath in the last bar.
-  if (!opening) {
-    const light = part === 0 || ending
-    kick(ctx, bus, at, light ? 0.7 : 1)
+  if (!bare) {
+    kick(ctx, bus, at, light ? 0.75 : 1)
+    kick(ctx, bus, when(at, 4), light ? 0.75 : 1)
     if (!light) {
-      kick(ctx, bus, when(at, bar % 2 ? 3 : 5), 0.8)
-      brush(ctx, bus, when(at, 2))
-      brush(ctx, bus, when(at, 6))
+      if (bar % 2) kick(ctx, bus, when(at, 7), 0.7)
+      clap(ctx, bus, when(at, 2))
+      clap(ctx, bus, when(at, 6))
     }
-    if (!ending) {
-      for (let n = 0; n < 8; n++) {
-        const loud = (light ? 0.03 : 0.055) * (n % 2 ? 1 : 0.6) * touch(bar, n)
-        hiss(ctx, bus.dry, bus.noise, when(at, n), 'highpass', 6000, loud, 0.04)
-      }
+    // Shaker: every half-beat, leaning on the ones in between.
+    for (let n = 0; n < 8; n++) {
+      const loud = (light ? 0.04 : 0.065) * (n % 2 ? 1 : 0.55) * touch(bar, n)
+      hiss(ctx, bus.dry, bus.noise, when(at, n), 'highpass', 6000, loud, 0.04)
     }
   }
 
-  // A little sleigh bell on two and four, in the second half only.
-  if (part >= 2 && !ending) {
-    for (const n of [2, 6]) {
+  // Sleigh bell on every beat, in the second half only.
+  if (part >= 2) {
+    for (let n = 0; n < 8; n += 2) {
       const t = when(at, n)
-      hiss(ctx, bus.near, bus.noise, t, 'bandpass', 6800, 0.045, 0.09)
-      hiss(ctx, bus.near, bus.noise, t + 0.03, 'bandpass', 8600, 0.028, 0.07)
+      hiss(ctx, bus.near, bus.noise, t, 'bandpass', 6800, 0.04, 0.08)
+      hiss(ctx, bus.near, bus.noise, t + 0.03, 'bandpass', 8600, 0.025, 0.06)
     }
   }
 }
