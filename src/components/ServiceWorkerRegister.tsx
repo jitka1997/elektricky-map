@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect } from 'react'
+import { usePathname } from 'next/navigation'
+import { useEffect, useState } from 'react'
 
 import { hideToast, showToast } from '@/lib/toast'
 
@@ -36,8 +37,14 @@ const askToWarm = async () => {
 //
 // Also shows what the worker is doing: how far saving the app for offline use
 // is, and when a newer version than the one on screen is out. An untouched
-// page then shows it by itself; one in use offers it with a button.
+// page then shows it by itself; one in use asks in a pop-up, and "Later"
+// leaves a small notice with the button at the bottom.
 const ServiceWorkerRegister = () => {
+  // A newer version is saved and waiting; and whether "Later" was picked.
+  const [ready, setReady] = useState(false)
+  const [later, setLater] = useState(false)
+  const pathname = usePathname()
+
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
 
@@ -89,11 +96,7 @@ const ServiceWorkerRegister = () => {
         // Private mode etc.: offer the button instead.
       }
       if (!touched && !reloaded) return location.reload()
-      showToast('A new version of Električky is ready', {
-        id: 'new-version',
-        ms: null,
-        action: { label: 'Show it', run: () => location.reload() },
-      })
+      setReady(true)
     }
     const onVisible = () => {
       if (document.visibilityState === 'visible') askToWarm()
@@ -114,7 +117,53 @@ const ServiceWorkerRegister = () => {
     }
   }, [])
 
-  return null
+  const putOff = () => {
+    setLater(true)
+    showToast('A new version of Električky is ready', {
+      id: 'new-version',
+      ms: null,
+      action: { label: 'Show it', run: () => location.reload() },
+    })
+  }
+  // Not over a Wrapped story that is playing: it waits until that is closed.
+  const open = ready && !later && pathname !== '/wrapped'
+
+  return (
+    // Above the map and the other pop-ups, under the notices.
+    <div
+      className={`modal z-[3000] ${open ? 'modal-open' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-version-title"
+    >
+      <div className="modal-box">
+        <h3 id="new-version-title" className="text-lg font-bold">
+          A new version of Električky is ready
+        </h3>
+        <p className="py-4">
+          Show it now to get the latest changes. It only takes a moment.
+        </p>
+        <div className="modal-action">
+          <button type="button" className="btn btn-ghost" onClick={putOff}>
+            Later
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => location.reload()}
+          >
+            Show it
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        className="modal-backdrop"
+        aria-label="Later"
+        onClick={putOff}
+      />
+    </div>
+  )
 }
 
 export default ServiceWorkerRegister
