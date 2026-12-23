@@ -6,9 +6,9 @@ import { useEffect, useState } from 'react'
 import { auth } from '@/lib/firebase'
 import { wrappedAvailable, wrappedKnown } from '@/lib/wrapped'
 
-// On the home screen the card can be put away: remembered per person, on
-// this device. The one on the Profile page always stays.
-const hiddenKey = () => `wrapped-2026-home-hidden:${auth.currentUser?.uid}`
+// On the home screen the card can be put away with its cross: remembered per
+// person, on this device. The one on the Profile page always stays.
+const hiddenKey = () => `wrapped-2026-home-closed:${auth.currentUser?.uid}`
 const wasHidden = () => {
   try {
     return localStorage.getItem(hiddenKey()) === '1'
@@ -20,7 +20,7 @@ const wasHidden = () => {
 /**
  * The way in to Električky Wrapped. Shows only once the server says there is
  * one for you: before it opens to everyone, that is just an admin. `home` is
- * the smaller one above the map, which goes away once opened or closed.
+ * the smaller one above the map, which stays until its cross is tapped.
  */
 const WrappedLink = ({ home = false }: { home?: boolean }) => {
   // Starts from what the device remembers, so it doesn't pop in late.
@@ -57,11 +57,7 @@ const WrappedLink = ({ home = false }: { home?: boolean }) => {
               Your year as an Električka is ready.
             </p>
           </div>
-          <Link
-            href="/wrapped"
-            className="btn btn-primary btn-sm"
-            onClick={hide}
-          >
+          <Link href="/wrapped" className="btn btn-primary btn-sm">
             Open
           </Link>
           <button
