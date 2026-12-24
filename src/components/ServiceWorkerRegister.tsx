@@ -1,12 +1,14 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 
 import { hideToast, showToast } from '@/lib/toast'
 
 // What the worker tells open pages (see report in public/sw.js).
 type WorkerMessage = {
+  // A notification was tapped: the page to switch to (see askToGo there).
+  go?: string
   // A download under way.
   label?: string
   done?: number
@@ -44,6 +46,7 @@ const ServiceWorkerRegister = () => {
   const [ready, setReady] = useState(false)
   const [later, setLater] = useState(false)
   const pathname = usePathname()
+  const router = useRouter()
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
@@ -66,8 +69,20 @@ const ServiceWorkerRegister = () => {
     const touch = () => {
       touched = true
     }
-    const onMessage = ({ data }: MessageEvent<WorkerMessage | undefined>) => {
+    const onMessage = ({
+      data,
+      ports,
+    }: MessageEvent<WorkerMessage | undefined>) => {
       if (!data || typeof data !== 'object') return
+      if (data.go) {
+        // Switch pages inside the running app, and tell the worker it's done
+        // so it doesn't load the page anew.
+        const to = new URL(data.go, location.href)
+        if (to.origin === location.origin)
+          router.push(to.pathname + to.search + to.hash)
+        ports[0]?.postMessage('going')
+        return
+      }
       if (!data.version) {
         const { label = '', done = 0, total = 0 } = data
         if (done < total)
@@ -115,7 +130,7 @@ const ServiceWorkerRegister = () => {
       navigator.serviceWorker.removeEventListener('message', onMessage)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [])
+  }, [router])
 
   const putOff = () => {
     setLater(true)

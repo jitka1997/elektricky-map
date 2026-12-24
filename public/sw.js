@@ -259,8 +259,23 @@ self.addEventListener('push', (event) => {
   )
 })
 
+// Asks an open page to switch to `url` by itself, and waits for its answer.
+// False when it doesn't answer in time: a page from before it learned this.
+const askToGo = (client, url) =>
+  new Promise((resolve) => {
+    const channel = new MessageChannel()
+    const timer = setTimeout(() => resolve(false), 4000)
+    channel.port1.onmessage = () => {
+      clearTimeout(timer)
+      resolve(true)
+    }
+    client.postMessage({ go: url }, [channel.port2])
+  })
+
 // Tapping a notification opens the app (or brings it to the front) on the
-// page the notification points to.
+// page the notification points to. An app that is already running switches
+// pages by itself (see ServiceWorkerRegister): loading the page anew, as
+// navigate does, can leave an iPhone's app stuck on its first spinner.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   const url = new URL(event.notification.data?.url || '/', self.location.origin)
@@ -273,8 +288,9 @@ self.addEventListener('notificationclick', (event) => {
       })
       const open = windows.find((w) => 'focus' in w)
       if (open) {
-        await open.focus()
-        if (open.url !== url && 'navigate' in open)
+        await open.focus().catch(() => {})
+        if (open.url === url) return
+        if (!(await askToGo(open, url)) && 'navigate' in open)
           await open.navigate(url).catch(() => {})
         return
       }
