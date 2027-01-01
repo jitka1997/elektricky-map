@@ -60,7 +60,7 @@ I wrote the first version by hand in spring 2025 (Google sign-in, Firestore, the
 - [Next.js](https://nextjs.org) (App Router), React and TypeScript, hosted on [Vercel](https://vercel.com)
 - [Firebase](https://firebase.google.com): Google sign-in and Firestore, with the Admin SDK in the API routes
 - [Leaflet](https://leafletjs.com) and [react-leaflet](https://react-leaflet.js.org) with [OpenStreetMap](https://www.openstreetmap.org) tiles
-- [Photon](https://github.com/komoot/photon) for city search, hosted by ChibiGeo and reached through the app's own API route
+- City search by [ChibiGeo](https://chibigeo.com), a hosted [Photon](https://github.com/komoot/photon) geocoder on OpenStreetMap data, reached through the app's own API route
 - [web-push](https://github.com/web-push-libs/web-push) for notifications, and a service worker ([`public/sw.js`](public/sw.js)) for those and for offline use
 - GitHub Actions for the [hourly reminders](.github/workflows/reminders.yml) and the [nightly backup](.github/workflows/backup.yml)
 - [Tailwind CSS](https://tailwindcss.com) and [daisyUI](https://daisyui.com) (caramellatte and luxury themes)
